@@ -18,9 +18,9 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
    - `effectiveDate`: today's date, e.g. `November 30, 2026`
 2. **Put the legal pages online:** `npm run legal:publish`
    (needs `npx --yes wrangler login` once). It prints three addresses; you'll paste them in Part 2:
-   - Privacy policy: `https://repairline-legal.pages.dev/privacy.html`
-   - Terms: `https://repairline-legal.pages.dev/terms.html`
-   - How people opt in: `https://repairline-legal.pages.dev/opt-in.html`
+   - Privacy policy: `https://repairline-legal.pages.dev/privacy`
+   - Terms: `https://repairline-legal.pages.dev/terms`
+   - How people opt in: `https://repairline-legal.pages.dev/opt-in`
 3. **Open each page** and read it once. Carriers reject campaigns whose links don't load.
 4. **Don't reword the samples below.** They're word for word what the opt-in page shows (Pat,
    Maria and Sam are the example landlord, tenant and plumber), and carriers check that the
@@ -60,11 +60,11 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
 
 **How do end users consent / message flow**
 > Tenants and repair contractors agree verbally or in writing when the landlord tells them about
-> the text line (notice and opt-in details at https://repairline-legal.pages.dev/opt-in.html), or
+> the text line (notice and opt-in details at https://repairline-legal.pages.dev/opt-in), or
 > they opt in by texting the number themselves. The first message identifies the sender, states
 > message frequency and that rates may apply, and gives HELP and STOP instructions. Privacy
-> policy: https://repairline-legal.pages.dev/privacy.html. Terms:
-> https://repairline-legal.pages.dev/terms.html
+> policy: https://repairline-legal.pages.dev/privacy. Terms:
+> https://repairline-legal.pages.dev/terms
 
 **Opt-in keywords:** START · **Opt-out keywords:** STOP, UNSUBSCRIBE, CANCEL, END, QUIT ·
 **Help keywords:** HELP

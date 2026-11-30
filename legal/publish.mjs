@@ -19,4 +19,4 @@ if (deploy.status !== 0) {
   process.exit(1);
 }
 console.log(`\nLive at https://${pagesProject}.pages.dev`);
-console.log(`For Twilio's registration:\n  Privacy policy: https://${pagesProject}.pages.dev/privacy.html\n  Terms: https://${pagesProject}.pages.dev/terms.html\n  Opt-in description: https://${pagesProject}.pages.dev/opt-in.html`);
+console.log(`For Twilio's registration:\n  Privacy policy: https://${pagesProject}.pages.dev/privacy\n  Terms: https://${pagesProject}.pages.dev/terms\n  Opt-in description: https://${pagesProject}.pages.dev/opt-in`);
