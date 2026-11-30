@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "live": "TZ=America/New_York tsx src/live.ts",
     "check": "tsx src/check.ts",
+    "init": "tsx src/init.ts",
     "legal": "node legal/build.mjs",
     "legal:publish": "node legal/publish.mjs",
     "share": "tsx src/share.ts",

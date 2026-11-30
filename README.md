@@ -35,6 +35,10 @@ As the repair person, `tomorrow 8am`. As the tenant, `1`. Then press
 | Landlord | `YES` | sends the person the bot suggested (`YES 3` for #3); `NO` to pick yourself |
 | Landlord | *shares a contact card* | saves a repair person; "John handyman Hamden" gives name, trade and town |
 | Landlord | `SEND JOHN` | asks John about the newest repair (`SEND JOHN 3` for #3) |
+| Landlord | `ADD MARIA 203-555-0201 12 Oak St, Unit 1` | adds a tenant (and their unit) once you answer YES to "have they agreed to texts?"; the same address means a new tenant moved in |
+| Landlord | `ADD LANDLORD DAD 203-555-0102` | adds another landlord |
+| Landlord | `TENANTS` | everyone on the line |
+| Landlord | `REMOVE MARIA` | takes a tenant (and unit) or a repair person off, after a YES |
 | Landlord | `LIST` | open repairs |
 | Landlord | `DONE 3` / `CANCEL 3` | close a repair |
 | Repair person | `TUE 9AM`, `tomorrow 2pm`, `11/12 10am` | offers a time |
@@ -158,8 +162,12 @@ one model.
 
 ### Your own rentals
 
-Copy `data/example.json` to `data/real.json` and fill in real units,
-tenants and repair people. `real.json` is gitignored so real phone numbers
+`npm run init` asks for the landlords' names and numbers and starts
+`data/real.json` with just them. Everyone else is added by text: `ADD` for
+each tenant (the line asks the landlord to confirm the tenant agreed, and
+keeps that as the consent record), a shared contact card for each repair
+person. Or copy `data/example.json` to `data/real.json` and fill in real units,
+tenants and repair people by hand. `real.json` is gitignored so real phone numbers
 never get committed. Delete `data/state.json` to start the simulator over.
 
 ## Testing on your phones, free: npm run share
@@ -218,8 +226,9 @@ for a family's rentals. US carriers block unregistered business texts, and
 approval can take days to a couple of weeks, so start it first. Until then
 a trial account can usually text only numbers verified in the console.
 
-**3. Real data.** Copy `data/example.json` to `data/real.json` with the real
-units, tenants and repair people (gitignored). Tell everyone on it the
+**3. Real data.** `npm run init` for the landlords; then, once live, text the
+line `ADD` for each tenant and share each repair person's contact card (or copy
+`data/example.json` to `data/real.json` and fill it in; gitignored). Tell everyone on it the
 repair line will text them; they can reply STOP at any time.
 
 **4. cloudflared.** Twilio has to reach your computer, through a free

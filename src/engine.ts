@@ -1,6 +1,7 @@
 import { pickVendor, readContactCard, readContactName, tradeForProblem, tradeLabel } from "./match.js";
 import { intakeReply } from "./intake.js";
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
+import { answerSetup, dropPending, listPeople, pendingFor, startAdd, startRemove } from "./setup.js";
 import { formatOffers, formatSlot, mentionsTime, offersTime, parseOffers, parseVisitTime, pickOffer } from "./parse-time.js";
 import { isQuietHour } from "./compliance.js";
 import { isRentText, landlordPaid, rentStatus, setRent, tenantRentText, tickRent } from "./rent.js";
@@ -32,7 +33,7 @@ const HOUR = 60 * 60 * 1000;
 // "sure", "go ahead", "sounds good", "nah", "not him".
 const YES_WORDS = ["YES", "Y", "YEP", "YUP", "YEAH", "YEA", "YA", "OK", "OKAY", "SURE", "K", "GO", "PLEASE", "PLS", "SOUNDS", "ABSOLUTELY", "DEFINITELY"];
 const NO_WORDS = ["NO", "N", "NOPE", "NAH", "DONT", "NOT"];
-export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", ...YES_WORDS, ...NO_WORDS];
+export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", ...YES_WORDS, ...NO_WORDS];
 
 export function digits(phone: string): string {
   return phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -110,6 +111,9 @@ const HELP = [
   "MARIA SPEAKS SPANISH = I'll text Maria in Spanish and translate for you",
   "UPKEEP = reminders for furnace service, smoke detectors, gutters and more",
   "Forward a bank's payment alert here and I'll mark that rent paid.",
+  "ADD MARIA 203-555-0201 12 Oak St, Unit 1 = add a tenant (ADD LANDLORD DAD 203-555-0102 for another landlord)",
+  "TENANTS = everyone on the line",
+  "REMOVE MARIA = take a tenant or repair person off",
   "To add a repair person, share their contact card with this number.",
 ].join("\n");
 
@@ -166,6 +170,9 @@ function needsHelpWithout(state: State, from: string, body: string, now: Date): 
         found
           ? `Latest search results (for repair #${state.lastFound}):\n${found.map((f, i) => `${i + 1}. ${f.name}`).join("\n")}`
           : "No search results yet.",
+        ...(pendingFor(state, landlordOf(state, from)!)
+          ? [`The line just asked them to confirm adding or removing ${pendingFor(state, landlordOf(state, from)!)!.name}; a yes or no answers that (YES or NO).`]
+          : []),
       ].join("\n"),
     };
   }
@@ -658,6 +665,16 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   const card = readContactCard(text);
   if (card) return saveContact(state, landlord, card.name, card.phone);
   if (/^BEGIN:VCARD/i.test(text)) return reply("I couldn't read a name and number on that contact. Try sharing it again.");
+
+  // An ADD or REMOVE asked "have they agreed?": a bare YES or NO answers it ("YES 3" is still a repair).
+  if (pendingFor(state, landlord)) {
+    const answer = YES_WORDS.includes(command) ? true : NO_WORDS.includes(command) ? false : null;
+    if (answer !== null && !/^\d/.test(rest[0] ?? "")) return answerSetup(state, landlord, answer, now)!;
+    dropPending(state, landlord);
+  }
+  if (command === "ADD") return startAdd(state, landlord, rest.join(" "));
+  if (command === "REMOVE") return startRemove(state, landlord, rest.join(" "));
+  if (command === "TENANTS") return reply(listPeople(state));
 
   if (state.pendingContact && !LANDLORD_COMMANDS.includes(command)) {
     const { name, phone } = state.pendingContact;

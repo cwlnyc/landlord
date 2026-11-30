@@ -103,6 +103,10 @@ const RULES: Record<HelpRequest["role"], string> = {
     "PAID <tenant first name> [amount] [how]  (their rent came in, e.g. PAID MARIA 600 cash)",
     "RENT  (who has paid rent this month)",
     "RENT <tenant first name> <amount> [DUE <day>]  (set their monthly rent, e.g. RENT MARIA 1450 DUE 1)",
+    "ADD <name> <phone> <address>  (add a tenant, e.g. ADD MARIA 203-555-0201 12 Oak St, Naugatuck, Unit 1)",
+    "ADD LANDLORD <name> <phone>  (add another landlord)",
+    "REMOVE <first name>  (take a tenant or repair person off the line)",
+    "TENANTS  (list everyone on the line)",
     "LIST | DONE <repair number> | CANCEL <repair number> | HELP",
   ].join("\n"),
 };
@@ -206,7 +210,7 @@ const fromEnglishRules = (language: string) =>
     `Translate this text message from a landlord's repair and rent text line into ${language}.`,
     "Keep it as short and casual as the original.",
     "Keep exactly as written: names, street addresses, phone numbers, dollar amounts, dates, times, links, and repair numbers like (#1).",
-    "Keep these command words in English capitals wherever they appear: STOP, START, HELP, YES, NO, SEND, FIND, BOOKED, PAID, RENT, DONE, LIST, CANCEL, DROP.",
+    "Keep these command words in English capitals wherever they appear: STOP, START, HELP, YES, NO, SEND, FIND, BOOKED, PAID, RENT, DONE, LIST, CANCEL, DROP, ADD, REMOVE, TENANTS.",
     "Reply with only the translation.",
   ].join(" ");
 

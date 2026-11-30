@@ -117,6 +117,8 @@ export type State = {
   pendingBook?: Record<string, { repairId: number; code?: string }>;
   /** Landlords asked whether a tenant's rent came in, by number, with the unit. */
   pendingPaid?: Record<string, string>;
+  /** An ADD or REMOVE waiting on the landlord's YES, by landlord number (setup.ts). */
+  pendingSetup?: Record<string, import("./setup.js").PendingSetup>;
   /** A shared contact whose trade the bot asked about. */
   pendingContact?: { name: string; phone: string };
   /** Rent the landlord marked paid. Tracking only; no money moves. */
