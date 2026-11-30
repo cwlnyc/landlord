@@ -2,7 +2,7 @@
 
 US carriers block business texts from numbers that aren't registered (A2P 10DLC). Approval takes
 days to a couple of weeks, so it's the first thing to start. Everything below is ready to paste;
-the parts only an adult can do are marked **Dad**.
+the parts only an adult can do are marked **Dad**. Pat, Maria and Sam in the samples are example names; leave them.
 
 Why Dad and not you: Twilio's account holder has to be an adult who agrees to its terms, and the
 registration verifies a real person by texting a code to *their* phone. Don't sign up in his name
@@ -22,9 +22,9 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
    - Terms: `https://repairline-legal.pages.dev/terms.html`
    - How people opt in: `https://repairline-legal.pages.dev/opt-in.html`
 3. **Open each page** and read it once. Carriers reject campaigns whose links don't load.
-4. **Swap the names in the answers below:** replace `[DAD]` with Dad's first name everywhere
-   (e.g. "Mike's repair and rent line"). Don't otherwise reword the samples: they're exactly what
-   the line sends (the same text as `legal/build.mjs`), and carriers compare them to real texts.
+4. **Don't reword the samples below.** They're word for word what the opt-in page shows (Pat,
+   Maria and Sam are the example landlord, tenant and plumber), and carriers check that the
+   campaign's samples match the page.
 
 ## Part 2: Dad, tonight (about 20 min)
 
@@ -49,14 +49,14 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
 > reminders. It also texts the landlord's repair contractors to schedule jobs. No marketing.
 
 **Sample message 1**
-> Hi Maria, this is [DAD]'s repair and rent line. You'll get texts here about repairs and rent at
+> Hi Maria, this is Pat's repair and rent line. You'll get texts here about repairs and rent at
 > 12 Oak St, Unit 1. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
 
 **Sample message 2**
 > Sam (HVAC) can come Mon, Nov 9, 8:00 AM about: "heat not working". Will you be home then?
 
 **Sample message 3** (if there's room)
-> Hi Maria, a reminder from [DAD]: December rent ($1,450) is due Tue, Dec 1. Thanks!
+> Hi Maria, a reminder from Pat: December rent ($1,450) is due Tue, Dec 1. Thanks!
 
 **How do end users consent / message flow**
 > Tenants and repair contractors agree verbally or in writing when the landlord tells them about
@@ -70,7 +70,7 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
 **Help keywords:** HELP
 
 **Help message**
-> [DAD]'s repair and rent line. Text a problem with your home to report it, or reply to the texts
+> Pat's repair and rent line. Text a problem with your home to report it, or reply to the texts
 > you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.
 
 **Opt-out message**
