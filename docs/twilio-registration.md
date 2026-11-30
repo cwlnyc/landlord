@@ -38,7 +38,7 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
    - **His details:** legal first and last name, home address, email, and **his own mobile
      number**. Twilio texts a code to it that he must confirm within 24 hours, or the
      registration fails.
-   - **Brand / business name:** `[DAD]'s Repair Line` (or just his name)
+   - **Brand / business name:** `Landlord Line` (the same name as the legal pages; his name is fine too)
    - **Vertical / industry:** Real Estate
    - **Website** (if asked): `https://repairline-legal.pages.dev`
 5. **Campaign** (it comes right after the brand). Paste:
