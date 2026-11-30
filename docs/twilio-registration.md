@@ -23,7 +23,8 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
    - How people opt in: `https://repairline-legal.pages.dev/opt-in.html`
 3. **Open each page** and read it once. Carriers reject campaigns whose links don't load.
 4. **Swap the names in the answers below:** replace `[DAD]` with Dad's first name everywhere
-   (e.g. "Mike's repair and rent line"). The samples must look like what the line really sends.
+   (e.g. "Mike's repair and rent line"). Don't otherwise reword the samples: they're exactly what
+   the line sends (the same text as `legal/build.mjs`), and carriers compare them to real texts.
 
 ## Part 2: Dad, tonight (about 20 min)
 
@@ -53,10 +54,9 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
 
 **Sample message 2**
 > Sam (HVAC) can come Mon, Nov 9, 8:00 AM about: "heat not working". Will you be home then?
-> Reply 1 for yes, 2 for no. Reply STOP to opt out.
 
 **Sample message 3** (if there's room)
-> Hi Maria, a reminder from [DAD]: December rent ($1,450) is due Tue, Dec 1. Thanks! Reply STOP to opt out.
+> Hi Maria, a reminder from [DAD]: December rent ($1,450) is due Tue, Dec 1. Thanks!
 
 **How do end users consent / message flow**
 > Tenants and repair contractors agree verbally or in writing when the landlord tells them about
