@@ -136,54 +136,121 @@ function chipsFor(last: string | undefined): (string | [label: string, text: str
   return [];
 }
 
-function bubble(m: Msg, me: string) {
+const TENANTS = [MARIA, KEVIN].map(digits);
+const VENDORS = [SAM, JOHN, ROB].map(digits);
+const time = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** Who the line's other side of this text is. */
+const partyOf = (m: Msg) => digits(m.from === "line" ? m.to : m.from);
+
+/** Messages already drawn, so only new ones fade in (and badges count what's unseen). */
+let drawn = new Set<Msg>();
+let seen = { tenants: 0, vendors: 0 };
+let tab: "pat" | "tenants" | "vendors" = "pat";
+
+function bubble(m: Msg, me: (m: Msg) => boolean) {
   const el = document.createElement("div");
-  const mine = digits(m.from) === digits(me);
-  el.className = `msg ${mine ? "out" : "in"}`;
+  el.className = `msg ${me(m) ? "out" : "in"}${drawn.has(m) ? "" : " new"}`;
   el.textContent = m.body;
-  for (const src of m.media ?? []) el.append(Object.assign(document.createElement("img"), { src, alt: "Photo" }));
+  for (const src of m.media ?? []) el.append(Object.assign(document.createElement("img"), { src, alt: "Photo of the leak under the sink" }));
   const t = document.createElement("time");
-  t.textContent = m.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  t.textContent = time(m.at);
   el.append(t);
   return el;
+}
+
+/**
+ * The line's side of the tenants' and repair people's texts, grouped by person
+ * the way a phone shows a contact's name above their texts. The line's texts
+ * are the green ones here: it's texting on Pat's behalf.
+ */
+function others(id: string, people: string[], empty: string) {
+  const msgs = log.filter((m) => people.includes(partyOf(m)));
+  const el = $(`#${id}`);
+  if (!msgs.length) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = empty;
+    el.replaceChildren(hint);
+    return 0;
+  }
+  const nodes: HTMLElement[] = [];
+  let last = "";
+  for (const m of msgs) {
+    const who = m.from === "line" ? `Line to ${nameOf(m.to)}` : nameOf(m.from);
+    if (who !== last) {
+      const label = document.createElement("p");
+      label.className = `who${m.from === "line" ? " right" : ""}`;
+      label.textContent = who;
+      nodes.push(label);
+      last = who;
+    }
+    nodes.push(bubble(m, (x) => x.from === "line"));
+  }
+  el.replaceChildren(...nodes);
+  el.scrollTop = el.scrollHeight;
+  return msgs.length;
 }
 
 function render() {
   const mine = log.filter((m) => digits(m.to) === digits(PAT) || digits(m.from) === digits(PAT));
   const thread = $("#thread");
-  if (mine.length) thread.replaceChildren(...mine.map((m) => bubble(m, PAT)));
+  if (mine.length) thread.replaceChildren(...mine.map((m) => bubble(m, (x) => digits(x.from) === digits(PAT))));
   else {
     const hint = document.createElement("p");
     hint.className = "hint";
-    hint.textContent = "Nothing yet. Tap a tenant button above to have them text in.";
+    hint.textContent = "No texts yet. Pick a scenario below and a tenant will text in.";
     thread.replaceChildren(hint);
   }
   thread.scrollTop = thread.scrollHeight;
 
   const last = [...mine].reverse().find((m) => m.from === "line")?.body;
   $("#chips").replaceChildren(
-    ...chipsFor(last).map((chip) => {
+    ...chipsFor(last).map((chip, i) => {
       const [label, said] = typeof chip === "string" ? [chip, chip] : chip;
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
+      if (i === 0) b.className = "primary";
       b.onclick = () => void text(PAT, said);
       return b;
     }),
   );
 
-  // Behind the scenes: everyone else's texts with the line.
-  const others = log.filter((m) => digits(m.to) !== digits(PAT) && digits(m.from) !== digits(PAT));
-  $("#others").replaceChildren(
-    ...others.map((m) => {
-      const row = document.createElement("p");
-      const who = m.from === "line" ? `Line → ${nameOf(m.to)}` : `${nameOf(m.from)} → Line`;
-      row.innerHTML = "<b></b> <span></span>";
-      row.querySelector("b")!.textContent = who + ":";
-      row.querySelector("span")!.textContent = m.body + (m.media?.length ? " [photo]" : "");
-      return row;
-    }),
-  );
+  const tenants = others("tenants", TENANTS, "Your tenants' texts with the line show up here.");
+  const vendors = others("vendors", VENDORS, "The line's texts with repair people show up here.");
+  if (tab === "tenants") seen.tenants = tenants;
+  if (tab === "vendors") seen.vendors = vendors;
+  $("#badge-tenants").textContent = tenants > seen.tenants ? String(tenants - seen.tenants) : "";
+  $("#badge-vendors").textContent = vendors > seen.vendors ? String(vendors - seen.vendors) : "";
+
+  // The pitch, counted: every text the line sent to someone other than Pat is one Pat didn't have to.
+  const forYou = log.filter((m) => m.from === "line" && digits(m.to) !== digits(PAT)).length;
+  const yours = log.filter((m) => digits(m.from) === digits(PAT)).length;
+  $("#tally").innerHTML = forYou
+    ? `The line sent <b>${forYou}</b> ${forYou === 1 ? "text" : "texts"} for you. You sent <b>${yours}</b>.`
+    : "Every text the line sends for you gets counted here.";
+
+  for (const m of log) drawn.add(m);
+}
+
+function show(which: typeof tab) {
+  tab = which;
+  for (const id of ["pat", "tenants", "vendors"] as const) {
+    $(`#tab-${id}`).setAttribute("aria-selected", String(id === which));
+    $(`#pane-${id}`).classList.toggle("on", id === which);
+  }
+  render();
+}
+
+const SCENARIOS = ["water", "door", "rent", "upkeep"];
+
+/** Each scenario runs once per go: a second tap would start a duplicate repair. */
+function scenario(id: string, run: () => Promise<void>) {
+  $(`#${id}`).addEventListener("click", (e) => {
+    (e.currentTarget as HTMLButtonElement).disabled = true;
+    void run();
+  });
 }
 
 async function start() {
@@ -191,6 +258,9 @@ async function start() {
   log = [];
   robSaidNo = false;
   busy = Promise.resolve();
+  drawn = new Set();
+  seen = { tenants: 0, vendors: 0 };
+  for (const id of SCENARIOS) $<HTMLButtonElement>(`#${id}`).disabled = false;
   render();
 }
 
@@ -203,10 +273,11 @@ $("#send").addEventListener("submit", (e) => {
   void text(PAT, body);
 });
 $("#restart").addEventListener("click", () => void start());
-$("#water").addEventListener("click", () => void text(MARIA, "my water is not working"));
-$("#door").addEventListener("click", () => void text(KEVIN, "bedroom door won't close"));
-$("#rent").addEventListener("click", () => void rentDay());
-$("#upkeep").addEventListener("click", () => void furnaceDue());
+for (const id of ["pat", "tenants", "vendors"] as const) $(`#tab-${id}`).addEventListener("click", () => show(id));
+scenario("water", () => text(MARIA, "my water is not working"));
+scenario("door", () => text(KEVIN, "bedroom door won't close"));
+scenario("rent", () => rentDay());
+scenario("upkeep", () => furnaceDue());
 
 /**
  * Routine upkeep, without waiting for September: the furnace service comes
