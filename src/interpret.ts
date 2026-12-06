@@ -1,6 +1,6 @@
 import type { Ai } from "./ai.js";
 import { handleKeyword, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
 import { languageFromWords, translateIn, translateOut } from "./translate.js";
@@ -152,7 +152,20 @@ async function respond(
       console.error("triage failed:", error);
     }
   }
-  return { out: handleText(state, from, text, now, hints), understoodAs };
+  const out = handleText(state, from, text, now, { ...hints, canTroubleshoot: !!ai.troubleshoot });
+  // Walking the tenant through a simple fix: the AI writes the next step. If it
+  // fails, the step is null and the landlord is offered a repair person instead.
+  const fixing = ai.troubleshoot ? awaitingTroubleshoot(state, from) : undefined;
+  if (fixing) {
+    let step = null;
+    try {
+      step = await ai.troubleshoot!({ name: fixing.name, problem: fixing.problem, topic: fixing.topic, turns: fixing.turns });
+    } catch (error) {
+      console.error("troubleshoot failed:", error);
+    }
+    out.push(...troubleshootStep(state, fixing.repairId, step, now));
+  }
+  return { out, understoodAs };
 }
 
 function nameOf(state: State, phone: string): string {

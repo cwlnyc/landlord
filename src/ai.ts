@@ -6,6 +6,7 @@ import { TRADE_LABELS } from "./match.js";
 import { ModelRouter, costOf } from "./router.js";
 import type { Translator } from "./translate.js";
 import type { Found } from "./types.js";
+import { TROUBLESHOOT_SYSTEM, troubleshootPrompt, type TroubleshootRequest, type TroubleshootResult } from "./troubleshoot.js";
 
 /**
  * The two slow, paid things the engine can't do itself:
@@ -46,7 +47,10 @@ export type Ai = {
   triage?: TriageReader | null;
   /** Between English and each person's language; missing means no translating. */
   translate?: Translator | null;
+  /** Writes the next step when walking a tenant through a simple fix; missing means no walkthroughs. */
+  troubleshoot?: Troubleshooter | null;
 };
+export type Troubleshooter = (req: TroubleshootRequest) => Promise<TroubleshootResult | null>;
 
 // Each job tries the cheap model first and keeps its answer only when it's
 // sure and the answer checks out; otherwise the strong model answers (see
@@ -56,6 +60,9 @@ const CHEAP = ONE_MODEL || process.env.AI_CHEAP_MODEL?.trim() || "claude-haiku-5
 const STRONG = ONE_MODEL || process.env.AI_STRONG_MODEL?.trim() || "claude-opus-5-5";
 // Web search with filtering needs Sonnet or Opus; Sonnet is the cheaper one.
 const SEARCH = ONE_MODEL || process.env.AI_SEARCH_MODEL?.trim() || "claude-sonnet-5-5";
+// Talking a tenant through a fix is the one job where a wrong step could hurt someone, so it
+// always gets the strong model: a few cents a walkthrough, against a $100-200 service call.
+const FIXER = ONE_MODEL || process.env.AI_TROUBLESHOOT_MODEL?.trim() || STRONG;
 // Retry on another model if this one declines; routing is Anthropic's default.
 const FALLBACK = {
   betas: ["server-side-fallback-2026-07-01"],
@@ -71,6 +78,7 @@ export function makeAi(apiKey = process.env.ANTHROPIC_API_KEY, log: (line: strin
     find: claudeFind(client, router, log),
     triage: claudeTriage(client, router),
     translate: claudeTranslate(client, log),
+    troubleshoot: claudeTroubleshoot(client, router),
     live: true,
   };
 }
@@ -196,6 +204,29 @@ function claudeTriage(client: Anthropic, router: ModelRouter): TriageReader {
       // A spot check agrees when both say the same trade and the same urgency.
       (a, b) => !!a && !!b && a.trade === b.trade && a.urgent === b.urgent,
     );
+  };
+}
+
+/* ---------------------------- troubleshoot ---------------------------- */
+
+function claudeTroubleshoot(client: Anthropic, router: ModelRouter): Troubleshooter {
+  const Step = z.object({
+    reply: z.string(),
+    status: z.enum(["continue", "fixed", "needs_pro", "unsafe"]),
+    summary: z.string(),
+  });
+  return async (req) => {
+    const response = await client.beta.messages.parse({
+      model: FIXER,
+      max_tokens: 8000,
+      ...FALLBACK,
+      // Medium effort: enough to follow the guide and judge when to stop, quick enough for a text.
+      output_config: { effort: "medium", format: betaZodOutputFormat(Step) },
+      system: TROUBLESHOOT_SYSTEM,
+      messages: [{ role: "user", content: troubleshootPrompt(req) }],
+    });
+    router.add(costOf(FIXER, response.usage));
+    return response.stop_reason === "refusal" ? null : response.parsed_output;
   };
 }
 

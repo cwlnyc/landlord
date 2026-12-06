@@ -1,5 +1,6 @@
 import { pickVendor, readContactCard, readContactName, tradeForProblem, tradeLabel } from "./match.js";
-import { intakeReply } from "./intake.js";
+import { intakeReply, safetyTip } from "./intake.js";
+import { MAX_STEPS, clip, isDanger, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
 import { answerSetup, dropPending, listPeople, pendingFor, startAdd, startRemove } from "./setup.js";
 import { formatOffers, formatSlot, mentionsTime, offersTime, parseOffers, parseVisitTime, pickOffer } from "./parse-time.js";
@@ -27,7 +28,8 @@ import type { Found, Outbound, Person, Repair, State, Unit, Vendor } from "./typ
  */
 
 const OPEN: Repair["status"][] = ["new", "asking-vendor", "asking-tenant", "confirmed"];
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 
 // First words that mean yes or no, so a normal reply works without the AI:
 // "sure", "go ahead", "sounds good", "nah", "not him".
@@ -125,6 +127,8 @@ export type TextHints = {
   urgent?: boolean | null;
   /** Photos or videos that came with the text (links). */
   media?: string[];
+  /** The AI can walk a tenant through a simple fix, so a new repair on the safe list starts with that. */
+  canTroubleshoot?: boolean;
 };
 
 export function handleText(state: State, from: string, body: string, now: Date, hints: TextHints = {}): Outbound[] {
@@ -257,6 +261,7 @@ function isRefusal(text: string) {
 export function isNewRepair(state: State, from: string, body: string): boolean {
   const unit = unitFrom(state, from);
   if (!unit || landlordOf(state, from) || vendorFrom(state, from)) return false;
+  if (troubleshooting(state, unit)) return false;
   const text = body.trim();
   if (questionFor(state, unit) || intakeFor(state, unit, new Date())) return false;
   const waiting = state.repairs.find((r) => r.unitId === unit.id && r.status === "asking-tenant");
@@ -274,6 +279,9 @@ function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: Te
   // The repair person asked something: pass the answer (and any photos) on.
   const asked = questionFor(state, unit);
   if (asked && (text || media.length)) return relayToVendor(state, asked, unit, text, media);
+  // Walking through a simple fix together: their texts are answers to it.
+  const fixing = troubleshooting(state, unit);
+  if (fixing && (text || media.length)) return troubleshootTurn(state, fixing, unit, text, media, now);
 
   const waiting = state.repairs.find(
     (r) => r.unitId === unit.id && r.status === "asking-tenant",
@@ -312,6 +320,19 @@ function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: Te
     intakeLeft: 2,
   };
   state.repairs.push(repair);
+  const topic = hints.canTroubleshoot ? topicFor(text, repair.trade) : null;
+  if (topic) {
+    // Try the everyday fix first. The landlord can still send someone at once.
+    repair.intakeLeft = 0;
+    repair.troubleshoot = { topic: topic.id, turns: [], status: "active", lastAt: now.toISOString() };
+    return [
+      { to: unit.tenant.phone, body: `Got it, thanks ${unit.tenant.name}. I've told your landlord. This is often something quick, so let's check a couple of things together first.` },
+      ...toLandlords(
+        state,
+        `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\nI'm walking ${unit.tenant.name} through the usual quick fix first (${topic.label}) and I'll tell you how it goes. To send someone now instead: ${suggest(state, repair)}`,
+      ).map((o) => (media.length ? { ...o, media } : o)),
+    ];
+  }
   return [
     { to: unit.tenant.phone, body: intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0) },
     ...toLandlords(
@@ -642,6 +663,9 @@ function pickRepair(state: State, id: number): Repair | undefined {
 
 function sendTo(state: State, vendor: Vendor, repair: Repair): Outbound[] {
   const unit = unitOf(state, repair);
+  // The landlord chose to send someone: the walkthrough stops.
+  const wasFixing = repair.troubleshoot?.status === "active";
+  if (wasFixing) repair.troubleshoot!.status = "stopped";
   repair.vendorCode = vendor.code;
   repair.status = "asking-vendor";
   delete repair.slot;
@@ -654,6 +678,7 @@ function sendTo(state: State, vendor: Vendor, repair: Repair): Outbound[] {
       ...(repair.photos?.length ? { media: repair.photos } : {}),
     },
     ...toLandlords(state, `Asked ${vendor.name} about ${placeOf(state, repair)}. I'll text you when they reply.`),
+    ...(wasFixing ? [{ to: unit.tenant.phone, body: "Your landlord is sending someone, so no need to keep trying. I'll text you when they have a time." }] : []),
   ];
 }
 
@@ -773,6 +798,89 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   }
 
   return reply(HELP);
+}
+
+/* ------------------------- fixing it together ------------------------- */
+
+/** The repair this tenant is walking through with the line right now. */
+function troubleshooting(state: State, unit: Unit): Repair | undefined {
+  return state.repairs.find((r) => r.unitId === unit.id && r.status === "new" && r.troubleshoot?.status === "active");
+}
+
+/**
+ * The walkthrough waiting on the line's next text (the AI writes it), or
+ * undefined. The caller asks the AI, then passes its answer to `troubleshootStep`.
+ */
+export function awaitingTroubleshoot(state: State, from: string):
+  | { repairId: number; name: string; problem: string; topic: NonNullable<ReturnType<typeof topicById>>; turns: NonNullable<Repair["troubleshoot"]>["turns"] }
+  | undefined {
+  const unit = unitFrom(state, from);
+  const repair = unit && troubleshooting(state, unit);
+  const tr = repair?.troubleshoot;
+  const topic = tr && topicById(tr.topic);
+  if (!repair || !tr || !topic) return undefined;
+  if (tr.turns.length && tr.turns[tr.turns.length - 1]!.who !== "tenant") return undefined;
+  return { repairId: repair.id, name: unit!.tenant.name, problem: repair.text, topic, turns: tr.turns };
+}
+
+/** A tenant's text during a walkthrough: danger stops it at once; anything else waits for the line's next step. */
+function troubleshootTurn(state: State, repair: Repair, unit: Unit, text: string, media: string[], now: Date): Outbound[] {
+  if (media.length) repair.photos = [...(repair.photos ?? []), ...media];
+  if (isDanger(text)) return stopUnsafe(state, repair, text);
+  repair.troubleshoot!.turns.push({ who: "tenant", text: text || "(sent a photo)" });
+  repair.troubleshoot!.lastAt = now.toISOString();
+  return [];
+}
+
+function stopUnsafe(state: State, repair: Repair, said: string): Outbound[] {
+  const unit = unitOf(state, repair);
+  repair.troubleshoot!.status = "stopped";
+  repair.urgent = true;
+  return [
+    { to: unit.tenant.phone, body: `${safetyTip(said) ?? "Please stop and stay safe; don't try anything else."} I've told your landlord this is urgent.` },
+    ...toLandlords(state, `Stopped the walkthrough at ${placeOf(state, repair)}: ${unit.tenant.name} says "${said}". This sounds urgent.\n${suggest(state, repair)}`),
+  ];
+}
+
+function handOff(state: State, repair: Repair, why: string): Outbound[] {
+  const unit = unitOf(state, repair);
+  repair.troubleshoot!.status = "pro";
+  return [
+    { to: unit.tenant.phone, body: `Thanks for trying that, ${unit.tenant.name}. I'll have your landlord send someone.` },
+    ...toLandlords(state, `${placeOf(state, repair)}: ${why}. It still needs a repair person.\n${suggest(state, repair)}`),
+  ];
+}
+
+/**
+ * The AI's next step (or null if it couldn't answer): the text to the tenant,
+ * and the walkthrough ends fixed, handed to a repair person, or stopped as unsafe.
+ */
+export function troubleshootStep(state: State, repairId: number, step: TroubleshootResult | null, now: Date): Outbound[] {
+  const repair = state.repairs.find((r) => r.id === repairId);
+  const tr = repair?.troubleshoot;
+  if (!repair || !tr || tr.status !== "active" || repair.status !== "new") return [];
+  const unit = unitOf(state, repair);
+  const summary = clip(step?.summary ?? "", 220);
+  // Unsafe wins over everything else, even a reply that came back empty.
+  if (step?.status === "unsafe") return stopUnsafe(state, repair, tr.turns.filter((t) => t.who === "tenant").pop()?.text ?? repair.text);
+  if (!step || !step.reply.trim()) return handOff(state, repair, "I couldn't walk the tenant through it just now");
+  const steps = tr.turns.filter((t) => t.who === "line").length;
+  if (step.status === "needs_pro" || (step.status === "continue" && steps >= MAX_STEPS)) {
+    return handOff(state, repair, `${unit.tenant.name} and I tried the quick fixes${summary ? ` (${summary.replace(/[.\s]+$/, "")})` : ""}`);
+  }
+  const reply = clip(step.reply, 480);
+  tr.turns.push({ who: "line", text: reply });
+  tr.lastAt = now.toISOString();
+  if (step.status === "fixed") {
+    tr.status = "fixed";
+    repair.status = "done";
+    delete repair.suggested;
+    return [
+      { to: unit.tenant.phone, body: reply },
+      ...toLandlords(state, `Fixed at ${placeOf(state, repair)} with ${unit.tenant.name}, no repair person needed. ${summary || "It's working again."}`),
+    ];
+  }
+  return [{ to: unit.tenant.phone, body: reply }];
 }
 
 /* --------------------------- contacts --------------------------- */
@@ -1035,6 +1143,12 @@ export function tick(state: State, now: Date): Outbound[] {
       r.checkedBack = true;
       out.push(...toLandlords(state, `Did ${vendor?.name ?? "the repair person"} fix ${placeOf(state, r)}? Reply DONE ${r.id} if so.`));
     }
+  }
+  for (const r of state.repairs) {
+    const tr = r.troubleshoot;
+    if (r.status !== "new" || tr?.status !== "active") continue;
+    const quiet = now.getTime() - new Date(tr.lastAt).getTime();
+    if (quiet >= (r.urgent ? 45 * MINUTE : 3 * HOUR)) out.push(...handOff(state, r, `${unitOf(state, r).tenant.name} stopped replying partway through`));
   }
   out.push(...tickRent(state, now));
   out.push(...tickUpkeep(state, now));

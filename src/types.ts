@@ -94,6 +94,8 @@ export type Repair = {
   question?: string;
   /** Set once the tenant's first answer to `question` went over. */
   answered?: boolean;
+  /** The line walking the tenant through a simple fix first (troubleshoot.ts). */
+  troubleshoot?: import("./troubleshoot.js").TroubleshootState;
   /** Times the repair person offered (ISO), when there was more than one; the tenant picks. */
   offers?: string[];
 };

@@ -122,6 +122,35 @@ Each text goes out once per unit per month. Timings live in
 In the simulator, **+1 week** steps through every hour, so reminders fire on
 their day. Tell tenants about the reminders before turning them on.
 
+### Fixing it together first
+
+Most "no heat" calls are a dead thermostat battery, and a service call costs
+$100-200. So when a tenant reports something on the safe list, the line walks
+them through the everyday fix before anyone is sent, one short text at a time:
+
+| Report | What they try |
+|---|---|
+| no heat / AC | thermostat batteries and settings, the furnace breaker and switch |
+| outlets or lights out | GFCI reset buttons, a tripped breaker (once) |
+| smoke detector chirping | a new battery, the test button |
+| garbage disposal | the reset button underneath (never a hand inside) |
+| toilet running or clogged | plunger, handle, flapper chain |
+
+The landlord hears about it at once, with the usual "Send Sam? Reply YES", and
+can send someone any time, which ends the walkthrough. It ends one of three
+ways: **fixed** (the tenant says it works; the landlord gets "Fixed at 12 Oak
+St with Maria, no repair person needed: the thermostat batteries were dead"),
+**needs a pro** (after the guide's steps, at most 6, or if the tenant goes
+quiet: 45 minutes when urgent, 3 hours otherwise), or **unsafe**.
+
+What's safe is decided in code (`src/troubleshoot.ts`), never by the AI: gas,
+CO, smoke, fire, sparks, burning smells, leaks and flooding, water near
+anything electrical, someone feeling unwell. Those are never walked through;
+they get the safety step and go to the landlord as urgent, including when the
+tenant says one partway through. The AI (Opus, the strong model: a few cents
+a walkthrough) only words the steps inside one topic's written guide. With no
+API key there are no walkthroughs and reports work exactly as before.
+
 ### What's urgent
 
 Urgent decides how a search looks: someone who can come now or 24/7, or
