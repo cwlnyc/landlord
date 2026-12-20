@@ -72,7 +72,7 @@ const pages = {
   ),
 
   "privacy.html": page(
-    "Privacy policy",
+    "Privacy Policy",
     `<p>This policy explains what ${esc(P)} collects, why, and who sees it. It covers landlords who use the service and the tenants and repair contacts who get texts from it.</p>
 
 <h2>What we collect</h2>
@@ -93,7 +93,7 @@ const pages = {
 <li><strong>Service providers</strong> that run the service for us, only as needed: Twilio (sends and receives the texts), Anthropic (its AI reads the wording of some messages so the service understands normal replies), Cloudflare (web hosting), and our hosting provider. Each is bound by its own terms and privacy commitments.</li>
 <li><strong>When required by law</strong>, such as a valid court order.</li>
 </ul>
-<p><strong>We do not sell personal information.</strong> No mobile information will be shared with third parties or affiliates for marketing or promotional purposes. Text messaging originator opt-in data and consent will not be shared with any third parties, except the service providers above, who use it only to deliver the service.</p>
+<p><strong>We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</strong> No mobile information will be shared with third parties or affiliates for marketing or promotional purposes. Text messaging originator opt-in data and consent will not be shared with any third parties, except the service providers above, who use it only to deliver the service.</p>
 
 <h2>How long we keep it</h2>
 <p>For as long as the landlord uses the service, then up to 12 months so records can be retrieved, unless the law requires longer. Opt-out records are kept as long as needed to make sure we never text someone who opted out.</p>
@@ -115,7 +115,7 @@ const pages = {
   ),
 
   "sms-terms.html": page(
-    "SMS terms",
+    "SMS Terms",
     `<p>These terms apply to text messages from ${esc(P)}, a service landlords use to coordinate repairs and rent with their tenants and repair contacts.</p>
 
 <h2>The program</h2>
@@ -143,7 +143,7 @@ const pages = {
   ),
 
   "terms.html": page(
-    "Terms of service",
+    "Terms of Service",
     `<p>These terms are between ${esc(OP)} ("we") and each landlord who uses ${esc(P)} ("you"). By using the service you agree to them.</p>
 
 <h2>What the service does</h2>
@@ -157,6 +157,9 @@ const pages = {
 <li><strong>Opt-outs.</strong> When someone texts STOP, the service stops texting them; don't add them back without their new agreement.</li>
 <li><strong>Check what matters.</strong> The service uses automated tools, including AI, to read replies and search the web for repair businesses. It can misread a message or show outdated business details. Confirm visit times, prices and anyone you hire yourself.</li>
 </ul>
+
+<h2>SMS Terms</h2>
+<p>${esc(P)} sends repair and rent texts to you and to the tenants and repair contacts you add. Message frequency varies. Message and data rates may apply. Anyone can reply <strong>STOP</strong> to stop all texts or <strong>HELP</strong> for help. Carriers are not liable for delayed or undelivered messages. The full <a href="sms-terms.html">SMS terms</a> apply to everyone who gets texts.</p>
 
 <h2>Not for emergencies</h2>
 <p>Texts can be delayed or fail. The service is not an emergency system. Make sure your tenants know to call 911 or the utility company for dangerous situations.</p>
