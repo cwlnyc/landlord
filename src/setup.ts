@@ -169,7 +169,7 @@ export function answerSetup(state: State, landlord: Person, yes: boolean, now: D
     return [
       ...reply(`Added ${p.name} as a landlord.`),
       ...told,
-      { to: p.phone, body: `${landlord.name} added you to the repair and rent line. Text HELP for the commands.` },
+      { to: p.phone, body: `${landlord.name} added you to Landlord Line, their repair and rent line. Text HELP for the commands.` },
     ];
   }
 

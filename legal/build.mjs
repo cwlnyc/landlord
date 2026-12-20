@@ -54,13 +54,13 @@ ${body}
 // The real first text and examples, matching src/compliance.ts and src/engine.ts.
 const samples = {
   welcome:
-    "Hi Maria, this is Pat's repair and rent line. You'll get texts here about repairs and rent at 12 Oak St, Unit 1. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+    "Hi Maria, this is Landlord Line, Pat's repair and rent line. You'll get texts here about repairs and rent at 12 Oak St, Unit 1. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
   repair: "Sam (HVAC) can come Mon, Nov 9, 8:00 AM about: \"heat not working\". Will you be home then?",
   rent: "Hi Maria, a reminder from Pat: December rent ($1,450) is due Tue, Dec 1. Thanks!",
   vendor:
     "Hi Sam, this is the repair line for Pat. Job at 12 Oak St, Unit 1: \"heat not working\". When could you go?",
   stop: "You have successfully been unsubscribed. You will not receive any more messages from this number. Reply START to resubscribe.",
-  help: "Pat's repair and rent line. Text a problem with your home to report it, or reply to the texts you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.",
+  help: "Landlord Line, Pat's repair and rent line. Text a problem with your home to report it, or reply to the texts you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.",
 };
 
 const pages = {
@@ -189,8 +189,8 @@ const pages = {
 
 <h2>Tenants and repair contacts</h2>
 <ol>
-<li>The landlord tells them about the repair and rent line and asks if they agree to get texts from it: in person, by phone, in writing, or with the notice below. Only people who say yes are added.</li>
-<li>The landlord adds them (or they text the number themselves, which also counts as agreeing).</li>
+<li>The landlord tells them about ${esc(P)} and asks if they agree to get texts from it: in person, by phone, or in writing, using the script below. Only people who say yes are added. Agreeing is optional: it is never a condition of renting, of a lease, or of getting repairs done.</li>
+<li>The landlord adds them by texting the line, and the line asks the landlord to confirm the person agreed before it texts them. That confirmation is recorded with the date. (People can also text the number themselves, which also counts as agreeing.)</li>
 <li>Their <strong>first text</strong> from the line says who it's from, what it's for, how often, that rates may apply, and how to get help or stop:
 <blockquote>${esc(samples.welcome)}</blockquote></li>
 <li>They can reply STOP at any time. They get one confirmation and nothing more:
@@ -200,8 +200,8 @@ const pages = {
 <h2>Landlords</h2>
 <p>Landlords sign up for the service themselves, agree to the <a href="terms.html">terms</a>, and get a first text with HELP and STOP instructions.</p>
 
-<h2>Notice a landlord can give tenants</h2>
-<blockquote>We now use a text line for repairs and rent. You can text it to report a repair and you'll get texts about repair visits and rent reminders for your home. Message frequency varies, and message and data rates may apply. Reply STOP at any time to stop, or HELP for help. Details: privacy policy and SMS terms at this website. Do you agree to get these texts? (Yes / No)</blockquote>
+<h2>Script a landlord reads or gives (in person, by phone, or in writing)</h2>
+<blockquote>We now use ${esc(P)}, a text line for repairs and rent. You can text it to report a repair, and you'll get texts from ${esc(P)} about repair visits and rent reminders for your home (repair contacts get texts about jobs). Message frequency varies. Message and data rates may apply. Reply STOP at any time to stop, or HELP for help. Privacy policy: https://repairline-legal.pages.dev/privacy. Terms: https://repairline-legal.pages.dev/terms. This is optional and doesn't affect your lease. Do you agree to get these texts? (Yes / No)</blockquote>
 
 <h2>Sample messages</h2>
 <ul>

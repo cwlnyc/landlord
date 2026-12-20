@@ -51,9 +51,9 @@ export function welcomeText(state: State, phone: string): string | null {
   if (!who) return null;
   const landlordName = state.landlords[0]?.name ?? "your landlord";
   if (who.role === "landlord") {
-    return `This is your repair and rent line. Your tenants and repair people text this number; I'll keep you posted here. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`;
+    return `This is Landlord Line, your repair and rent line. Your tenants and repair people text this number; I'll keep you posted here. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`;
   }
-  return `Hi ${who.name}, this is ${landlordName}'s repair and rent line. You'll get texts here about ${who.about}. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`;
+  return `Hi ${who.name}, this is Landlord Line, ${landlordName}'s repair and rent line. You'll get texts here about ${who.about}. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`;
 }
 
 /**
@@ -127,7 +127,7 @@ export function handleKeyword(
     return [
       {
         to: from,
-        body: `${landlordName}'s repair and rent line. Text a problem with your home to report it, or reply to the texts you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.`,
+        body: `Landlord Line, ${landlordName}'s repair and rent line. Text a problem with your home to report it, or reply to the texts you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.`,
       },
     ];
   }

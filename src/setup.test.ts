@@ -43,7 +43,7 @@ describe("adding a tenant by text", () => {
 
     // Their first text from the line is the welcome (who, why, STOP), then how to report.
     const sent = prepareOutbound(s, out, NOW);
-    expect(to(sent, NEW)[0]).toMatch(/^Hi Jose, this is Mom's repair and rent line\..*STOP to opt out/);
+    expect(to(sent, NEW)[0]).toMatch(/^Hi Jose, this is Landlord Line, Mom's repair and rent line\..*STOP to opt out/);
     expect(to(sent, NEW)[1]).toBe("To report a repair at 5 Main St, Hamden, Unit 2, just text it to this number.");
 
     // And from now on their texts are repairs.
@@ -100,7 +100,7 @@ describe("other setup texts", () => {
     say(s, MOM, "ADD LANDLORD grandma 203-555-0299");
     const out = say(s, MOM, "yes");
     expect(s.landlords.map((l) => l.name)).toEqual(["Mom", "Dad", "Grandma"]);
-    expect(to(out, NEW)[0]).toMatch(/Mom added you to the repair and rent line/);
+    expect(to(out, NEW)[0]).toMatch(/Mom added you to Landlord Line, their repair and rent line/);
     expect(to(say(s, MARIA, "heat not working"), NEW)[0]).toMatch(/New repair/);
   });
 

@@ -23,12 +23,12 @@ describe("the first text to anyone says who, why and how to stop", () => {
   it("tenant, landlord and repair person each get it once, before anything else", async () => {
     const s = fresh();
     let { out } = await receive(s, MARIA, "heat not working", at(8, 12), offline);
-    expect(to(out, MARIA)[0]).toMatch(/^Hi Maria, this is Mom's repair and rent line\. You'll get texts here about repairs and rent at 12 Oak St.*Msg & data rates may apply\. Reply HELP for help, STOP to opt out\.$/);
+    expect(to(out, MARIA)[0]).toMatch(/^Hi Maria, this is Landlord Line, Mom's repair and rent line\. You'll get texts here about repairs and rent at 12 Oak St.*Msg & data rates may apply\. Reply HELP for help, STOP to opt out\.$/);
     expect(to(out, MARIA)[1]).toMatch(/Got it, thanks Maria/);
-    expect(to(out, MOM)[0]).toMatch(/This is your repair and rent line/);
+    expect(to(out, MOM)[0]).toMatch(/This is Landlord Line, your repair and rent line/);
 
     ({ out } = await receive(s, MOM, "yes", at(8, 12), offline));
-    expect(to(out, SAM)[0]).toMatch(/Hi Sam, this is Mom's repair and rent line\. You'll get texts here about repair jobs/);
+    expect(to(out, SAM)[0]).toMatch(/Hi Sam, this is Landlord Line, Mom's repair and rent line\. You'll get texts here about repair jobs/);
     expect(to(out, SAM)[1]).toMatch(/Hi Sam, this is the repair line for Mom/);
 
     ({ out } = await receive(s, MARIA, "also the sink drips", at(8, 13), offline));
@@ -78,7 +78,7 @@ describe("STOP", () => {
 
   it("HELP from a tenant explains the line", async () => {
     const { out } = await receive(fresh(), MARIA, "help", at(8, 12), offline);
-    expect(to(out, MARIA).at(-1)).toMatch(/Mom's repair and rent line\. Text a problem/);
+    expect(to(out, MARIA).at(-1)).toMatch(/Landlord Line, Mom's repair and rent line\. Text a problem/);
   });
 });
 
@@ -111,7 +111,7 @@ describe("the legal pages match what the line really sends", () => {
     // Same sentences, different sample names and address.
     const tail = welcome.slice(welcome.indexOf("Msg frequency"));
     expect(build).toContain(tail);
-    expect(build).toContain("this is Pat's repair and rent line. You'll get texts here about repairs and rent at");
+    expect(build).toContain("this is Landlord Line, Pat's repair and rent line. You'll get texts here about repairs and rent at");
   });
   it("the STOP confirmation on the opt-in page is the code's", async () => {
     const { out } = await receive(fresh(), MARIA, "STOP", at(8, 12), offline);
