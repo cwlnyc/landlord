@@ -111,7 +111,7 @@ describe("the legal pages match what the line really sends", () => {
     // Same sentences, different sample names and address.
     const tail = welcome.slice(welcome.indexOf("Msg frequency"));
     expect(build).toContain(tail);
-    expect(build).toContain("this is Landlord Line, Pat's repair and rent line. You'll get texts here about repairs and rent at");
+    expect(build).toContain("this is Landlord Line, [Pat]'s repair and rent line. You'll get texts here about repairs and rent at");
   });
   it("the STOP confirmation on the opt-in page is the code's", async () => {
     const { out } = await receive(fresh(), MARIA, "STOP", at(8, 12), offline);

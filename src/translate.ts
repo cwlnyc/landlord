@@ -1,4 +1,5 @@
 import { digits } from "./engine.js";
+import { BRAND } from "./compliance.js";
 import type { Outbound, State } from "./types.js";
 
 /**
@@ -127,7 +128,10 @@ export async function translateOut(
     let body = o.body;
     if (lang && t) {
       try {
-        body = (await t.fromEnglish(o.body, lang)) ?? o.body;
+        // The brand name stays as registered; only the message is translated.
+        const prefix = o.body.startsWith(`${BRAND}: `) ? `${BRAND}: ` : "";
+        const said = await t.fromEnglish(o.body.slice(prefix.length), lang);
+        body = said ? prefix + said : o.body;
       } catch (error) {
         console.error("translate failed:", error);
       }

@@ -48,15 +48,13 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
 > texts tenants about repair visit times, asks whether they'll be home, and sends monthly rent
 > reminders. It also texts the landlord's repair contractors to schedule jobs. No marketing.
 
-**Sample message 1**
-> Hi Maria, this is Landlord Line, Pat's repair and rent line. You'll get texts here about repairs
-> and rent at 12 Oak St, Unit 1. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
+**Sample messages** (up to 5; word for word as on the opt-in page; [brackets] mark what changes)
 
-**Sample message 2**
-> Sam (HVAC) can come Mon, Nov 9, 8:00 AM about: "heat not working". Will you be home then?
-
-**Sample message 3** (if there's room)
-> Hi Maria, a reminder from Pat: December rent ($1,450) is due Tue, Dec 1. Thanks!
+1. > Hi [Maria], this is Landlord Line, [Pat]'s repair and rent line. You'll get texts here about repairs and rent at [12 Oak St, Unit 1]. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
+2. > Landlord Line: [Sam (HVAC)] can come [Mon, Nov 9, 8:00 AM] about: "[heat not working]". Will you be home then?
+3. > Landlord Line: Hi [Maria], a reminder from [Pat]: [December] rent ([$1,450]) is due [Tue, Dec 1]. Thanks!
+4. > Landlord Line: Hi [Sam], this is the repair line for [Pat]. Job at [12 Oak St, Unit 1]: "[heat not working]". When could you go?
+5. > Landlord Line, [Pat]'s repair and rent line. Text a problem with your home to report it, or reply to the texts you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.
 
 **How do end users consent / message flow** (sign-up type: Verbal; at most 1,000 characters)
 > Tenants and repair contractors opt in verbally or in writing when their landlord reads them this script: "We now use Landlord Line, a text line for repairs and rent. You'll get texts from Landlord Line about repair visits and rent reminders for your home. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Privacy: repairline-legal.pages.dev/privacy Terms: repairline-legal.pages.dev/terms. This is optional and doesn't affect your lease. Do you agree?" Only people who say yes are added. The landlord adds them by texting the line, which asks the landlord to confirm the person agreed and records it with the date. People can also opt in by texting the number. The first message names Landlord Line and gives frequency, rates, HELP and STOP. Script: https://repairline-legal.pages.dev/opt-in
@@ -65,7 +63,7 @@ yourself, even with his OK; have him do those steps (or sit with him while he do
 **Help keywords:** HELP
 
 **Help message**
-> Landlord Line, Pat's repair and rent line. Text a problem with your home to report it, or reply to the texts
+> Landlord Line, [Pat]'s repair and rent line. Text a problem with your home to report it, or reply to the texts
 > you get. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out.
 
 **Opt-out message**

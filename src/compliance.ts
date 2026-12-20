@@ -60,6 +60,9 @@ export function welcomeText(state: State, phone: string): string | null {
  * Applies the rules to texts about to go out: drops anything to someone
  * who opted out, and puts the welcome text before anyone's first one.
  */
+/** The registered brand name (Twilio A2P), as the texts say it. */
+export const BRAND = "Landlord Line";
+
 export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbound[] {
   const welcomed = new Set(state.welcomed ?? []);
   const ready: Outbound[] = [];
@@ -75,8 +78,10 @@ export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbo
         [d]: state.consent?.[d] ?? { at: now.toISOString(), how: "added by the landlord, who agreed to tell them first; first text explained STOP" },
       };
     }
-    ready.push(o);
-    state.lastSent = { ...state.lastSent, [d]: o.body };
+    // Carriers want the registered brand in every text to tenants and repair people.
+    const branded = whoIs(state, o.to)?.role === "landlord" || o.body.includes(BRAND) ? o : { ...o, body: `${BRAND}: ${o.body}` };
+    ready.push(branded);
+    state.lastSent = { ...state.lastSent, [d]: branded.body };
   }
   state.welcomed = [...welcomed];
   return ready;
