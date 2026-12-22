@@ -184,12 +184,18 @@ if (sid && token) {
 if (env("ANTHROPIC_API_KEY")) {
   section("AI (Claude)");
   try {
-    await new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") }).models.list({ limit: 1 });
-    ok("the API key works");
+const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+    await client.models.list({ limit: 1 });
+    ok("the API key is real");
+    // A real key with no credit still lists models, so ask one tiny question too (far under a cent).
+    await client.messages.create({ model: env("AI_CHEAP_MODEL") || "claude-haiku-5-5", max_tokens: 16, messages: [{ role: "user", content: "Say ok" }] });
+    ok("the AI answers (there's credit on the account)");
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) bad("the API key was rejected", "make a new key in the Claude Console and put it in .env.local");
-    else if (error instanceof Anthropic.PermissionDeniedError) bad("the key isn't allowed to use the API", "check the Claude Console account (billing, credits)");
-    else bad("couldn't reach the Claude API", "check your internet connection");
+    if (error instanceof Anthropic.AuthenticationError) bad("the API key was rejected: the key itself is wrong, it's not about money", "copy the whole key again, or make a new one in the Claude Console, and put it in .env.local");
+    else if (error instanceof Anthropic.APIError && /credit balance|billing/i.test(error.message)) bad("the key is right, but the account is out of credit", "add credit in the Claude Console under Billing; the same key will work");
+    else if (error instanceof Anthropic.PermissionDeniedError) bad("the key isn't allowed to use the API", "check the Claude Console account");
+    else if (error instanceof Anthropic.APIConnectionError) bad("couldn't reach the Claude API", "check your internet connection");
+    else bad(`the AI didn't answer: ${error instanceof Error ? error.message.slice(0, 200) : error}`, "send this line to Claude");
   }
 }
 
