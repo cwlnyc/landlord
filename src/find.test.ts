@@ -338,7 +338,7 @@ describe("what's urgent", () => {
   it("the AI catches urgent jobs the word list misses: 'it's freezing in here'", async () => {
     const s = fresh();
     const { out } = await receive(s, MARIA, "it's freezing in here", SUNDAY_9PM, triageSays("HVAC", true));
-    expect(to(out, MOM)[0]).toMatch(/^New repair \(sounds urgent\) at /);
+    expect(to(out, MOM)[0]).toMatch(/^URGENT: New repair at /);
     expect(planFind(s, "FIND", undefined, SUNDAY_9PM)).toMatchObject({ urgent: true, trade: "HVAC" });
   });
 

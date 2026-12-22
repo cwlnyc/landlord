@@ -114,6 +114,20 @@ export async function sendSms(cfg: TwilioConfig, to: string, body: string, media
 }
 
 /**
+ * Calls someone and reads them a short message, twice. Only for landlords who
+ * said CALLS ON: alerts.ts decides who and when.
+ */
+export async function placeCall(cfg: TwilioConfig, to: string, say: string): Promise<void> {
+  const words = say.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Calls.json`, {
+    method: "POST",
+    headers: { authorization: basic(cfg), "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ From: cfg.from, To: toE164(to), Timeout: "40", Twiml: `<Response><Pause length="1"/><Say voice="Polly.Joanna" loop="2">${words}</Say></Response>` }),
+  });
+  if (!res.ok) throw new Error(`Twilio refused the call to ${toE164(to)} (${res.status}): ${await res.text()}`);
+}
+
+/**
  * Points the number's "A message comes in" webhook at `url` (HTTP POST),
  * the same as doing it in the console. Returns what it was before.
  */

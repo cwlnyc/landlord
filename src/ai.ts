@@ -125,6 +125,7 @@ const LANDLORD_COMMAND_LIST = [
   "TENANTS  (list everyone on the line)",
   "#<repair number> can wait | #<repair number> is urgent",
   "TELL <first name> <message>  (pass the landlord's own message or question to that tenant or repair person, worded as the landlord would say it to them; their answer comes back)",
+  "CALLS ON | CALLS OFF  (whether this landlord gets phone calls for emergencies)",
   "UPKEEP  (routine upkeep reminders)",
   "LIST | DONE <repair number> | CANCEL <repair number> | HELP  (HELP only if they ask for the list of commands)",
 ].join("\n");

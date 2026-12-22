@@ -32,6 +32,8 @@ export function isPlainCommand(text: string): boolean {
       return phonesIn(t).length > 0;
     case "SEND":
       return /^\S+ \S+(?: #?\d+)?(?: instead)?[.!]?$/i.test(t);
+    case "CALLS":
+      return rest.length <= 1;
     case "LIST": case "STATUS": case "TENANTS": case "HELP": case "DONE": case "DROP": case "CANCEL":
       return ids;
     case "TELL": case "ASK":
@@ -61,10 +63,11 @@ PICK SOMEONE ELSE: say who to send instead. FIND SOMEONE NEW: ask it to find a p
 CLOSE A REPAIR: say it's done, or to drop it, with the repair's number if there are several. Dropping one tells a booked repair person not to come. Never text only the word stop or cancel: phone carriers treat that as turning off all texts.
 RENT: set it with rent, first name, amount and due day, like: rent Maria 1450 due 1. The line reminds the tenant and tracks it. Say when it's paid, or forward the bank's payment alert. It never collects or moves money.
 SEND SOMEONE A MESSAGE: say tell or ask, their first name and the message, like: tell Maria I'll stop by at 5. Their answer comes back to the landlords. This also works in the middle of a repair, like: ask Maria if the thermostat screen is on.
+EMERGENCIES AND DO NOT DISTURB: texts that matter start with EMERGENCY (gas, smoke, sparks) or URGENT (no heat, leaks). No text can get past Do Not Disturb by itself, but calls can: say calls on, and the line phones the landlord right away for an emergency, and for an urgent repair nobody answers in 15 minutes. It calls twice within 3 minutes because iPhones let a repeated call through (Settings, Focus, Do Not Disturb, People, Allow Repeated Calls). To be sure, save this number as a contact, tap Edit, tap Ringtone and turn on Emergency Bypass; the same switch under Text Tone lets its texts through too. On Android, star the contact and allow starred contacts in Do Not Disturb. Any text to this number stops the calls. With calls on, everything else at night waits until 8am. Calls off turns it off.
 LANGUAGES: say Maria speaks Spanish and the line translates both ways.
 UPKEEP: ask about upkeep for reminders such as furnace service, smoke detectors and gutters.
 TEXTS STOPPED: anyone can text STOP to get no more texts and START to come back. Automatic texts wait between 9pm and 8am.
-NOT POSSIBLE YET: two tenants in one home, calls, collecting rent, moving a confirmed visit (text the person directly for these).`;
+NOT POSSIBLE YET: two tenants in one home, answering phone calls, collecting rent, moving a confirmed visit (text the person directly for these).`;
 
 /** Everything the landlord may ask about, plus the last few things said. */
 export function landlordContext(state: State, from: string): string {

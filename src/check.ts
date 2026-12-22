@@ -156,12 +156,14 @@ if (sid && token) {
         { headers: { authorization: auth } },
       );
       const found = list.ok
-        ? ((await list.json()) as { incoming_phone_numbers: { sms_url: string; sms_method: string }[] }).incoming_phone_numbers[0]
+        ? ((await list.json()) as { incoming_phone_numbers: { sms_url: string; sms_method: string; capabilities?: { voice?: boolean } }[] }).incoming_phone_numbers[0]
         : undefined;
       if (!found) {
         bad(`${number} isn't a number on this Twilio account`, "check TWILIO_NUMBER against Phone Numbers → Active numbers");
       } else {
         ok(`${number} belongs to this account`);
+        if (found.capabilities?.voice) ok("it can make calls (for CALLS ON)");
+        else warn("this number can't make calls, so CALLS ON won't work", "texts still do; a number with Voice is needed for emergency calls");
         currentWebhook = found.sms_url;
         if (autoTunnel) {
           if (/trycloudflare\.com\/sms$/.test(found.sms_url)) ok("its webhook is a tunnel address (npm run live keeps it current)");
@@ -184,7 +186,7 @@ if (sid && token) {
 if (env("ANTHROPIC_API_KEY")) {
   section("AI (Claude)");
   try {
-const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+    const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
     await client.models.list({ limit: 1 });
     ok("the API key is real");
     // A real key with no credit still lists models, so ask one tiny question too (far under a cent).

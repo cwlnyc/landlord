@@ -30,7 +30,7 @@ describe("working with the tenant first", () => {
     expect(bodies(out, MARIA)[0]).toBe(
       "Got it, thanks Maria. I've told your landlord.\n\nTo help the repair person: Is it no water at all, or just no hot water? Is it every faucet, or just one? A photo or short video helps too. You can send it right here.",
     );
-    expect(bodies(out, MOM)[0]).toMatch(/^New repair \(sounds urgent\)/);
+    expect(bodies(out, MOM)[0]).toMatch(/^New repair/);
   });
 
   it("the answer and photo are saved, go to the landlord, and are in the repair person's first text", () => {

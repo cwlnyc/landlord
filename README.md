@@ -176,6 +176,24 @@ tenant says one partway through. The AI (Opus, the strong model: a few cents
 a walkthrough) only words the steps inside one topic's written guide. With no
 API key there are no walkthroughs and reports work exactly as before.
 
+### Emergencies and Do Not Disturb
+
+A text can't get past Do Not Disturb; the phone's owner decides that. A call
+can, since iPhones let through a second call within three minutes. A landlord
+who texts `CALLS ON` gets (`src/alerts.ts`):
+
+| | Text | Call |
+|---|---|---|
+| **Emergency** (gas, smoke, sparks) | `EMERGENCY:` at once | right away, twice, and again after 12 minutes |
+| **Urgent** (no heat, a leak) | `URGENT:` at once | twice, if no landlord texts back in 15 minutes |
+| **Everything else** | by day; at night it waits until 8am | never |
+
+Any text from a landlord stops the calls. The line never calls anyone who
+didn't ask, since automated calls to cell phones need consent. Saving the
+number as a contact with Emergency Bypass on makes sure they ring. Calls cost
+a cent or two a minute, and the number needs Twilio's Voice capability
+(`npm run check` says).
+
 ### What's urgent
 
 Urgent decides how a search looks: someone who can come now or 24/7, or
@@ -186,7 +204,7 @@ even at night, for safety ("gas smell", "sparks"), spreading damage
 here", "no water", "locked out"); drips, noises and cosmetic damage can
 wait. Without the AI, or when it can't tell, a word list decides. The
 landlord has the last word: "it can wait", "no rush on 2", "#2 is urgent".
-New repairs that sound urgent say so: "New repair #1 (sounds urgent)".
+Texts to the landlord start with `EMERGENCY:` or `URGENT:` when they are.
 
 ### Which model, and what it costs
 

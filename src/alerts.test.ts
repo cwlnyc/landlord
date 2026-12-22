@@ -1,0 +1,110 @@
+import { readFileSync } from "node:fs";
+import type { Ai } from "./ai.js";
+import { dueCalls } from "./alerts.js";
+import { prepareOutbound } from "./compliance.js";
+import { tick } from "./engine.js";
+import { receive } from "./interpret.js";
+import { placeCall } from "./twilio.js";
+import type { Outbound, State } from "./types.js";
+
+const MOM = "+1 203 555 0101";
+const DAD = "+1 203 555 0102";
+const MARIA = "+1 203 555 0201";
+const JOHN = "+1 203 555 0302";
+const DAY = new Date(2026, 10, 10, 12, 0);
+const NIGHT = new Date(2026, 10, 10, 23, 30);
+const after = (d: Date, min: number) => new Date(d.getTime() + min * 60_000);
+const off: Ai = { understand: null, live: false, find: async () => [] };
+const to = (out: Outbound[], phone: string) => out.filter((o) => o.to === phone).map((o) => o.body);
+const fresh = (callsOn = true): State => {
+  const s: State = JSON.parse(readFileSync(new URL("../data/example.json", import.meta.url), "utf8"));
+  for (const u of s.units) delete u.rent;
+  s.welcomed = [...s.landlords, ...s.units.map((u) => u.tenant), ...s.vendors].map((p) => p.phone.replace(/\D/g, "").slice(1));
+  if (callsOn) s.callMe = ["2035550101"];
+  return s;
+};
+const say = async (s: State, from: string, text: string, now = DAY) => (await receive(s, from, text, now, off, true)).out;
+
+describe("how loud a text is", () => {
+  it("emergency, urgent and ordinary look different", async () => {
+    expect(to(await say(fresh(), MARIA, "I smell gas"), MOM)[0]).toMatch(/^EMERGENCY: New repair/);
+    expect(to(await say(fresh(), MARIA, "heat not working"), MOM)[0]).toMatch(/^URGENT: New repair/);
+    expect(to(await say(fresh(), MARIA, "bedroom door won't close"), MOM)[0]).toMatch(/^New repair/);
+  });
+  it("offers calls once, as its own text, and never calls anyone who didn't say yes", async () => {
+    const s = fresh(false);
+    const first = to(await say(s, MARIA, "I smell gas"), MOM);
+    expect(first.at(-1)).toMatch(/want me to phone you.*CALLS ON/);
+    expect(first[0]).not.toMatch(/CALLS ON/);
+    expect(dueCalls(s, DAY)).toEqual([]);
+    expect(to(await say(s, MARIA, "there's smoke coming from the oven now"), MOM).join()).not.toMatch(/CALLS ON/);
+  });
+});
+
+describe("calls", () => {
+  it("an emergency calls right away, then again inside three minutes to get through Do Not Disturb", async () => {
+    const s = fresh();
+    await say(s, MARIA, "I smell gas", NIGHT);
+    expect(dueCalls(s, NIGHT)).toEqual([{ to: MOM, say: expect.stringMatching(/emergency at 12 Oak Street.*Maria says: I smell gas/) }]); // Dad didn't ask for calls
+    expect(dueCalls(s, after(NIGHT, 0.5))).toEqual([]);
+    expect(dueCalls(s, after(NIGHT, 2))).toHaveLength(1);
+    expect(dueCalls(s, after(NIGHT, 3))).toEqual([]);
+    expect(dueCalls(s, after(NIGHT, 12))).toHaveLength(1);
+    expect(dueCalls(s, after(NIGHT, 14))).toHaveLength(1);
+    expect(dueCalls(s, after(NIGHT, 30))).toEqual([]);
+  });
+  it("an urgent one calls only if nobody answers in 15 minutes", async () => {
+    const s = fresh();
+    await say(s, MARIA, "heat not working");
+    expect(dueCalls(s, after(DAY, 14))).toEqual([]);
+    expect(dueCalls(s, after(DAY, 15))).toHaveLength(1);
+    const s2 = fresh();
+    await say(s2, MARIA, "heat not working");
+    await say(s2, DAD, "yes", after(DAY, 5)); // either landlord will do
+    expect(dueCalls(s2, after(DAY, 20))).toEqual([]);
+  });
+  it("old alerts and ordinary repairs never ring", async () => {
+    const s = fresh();
+    await say(s, MARIA, "bedroom door won't close");
+    expect(dueCalls(s, after(DAY, 20))).toEqual([]);
+    await say(s, MARIA, "I smell gas");
+    expect(dueCalls(s, after(DAY, 180))).toEqual([]); // the computer was asleep
+  });
+  it("says it in XML that a tenant's words can't break", async () => {
+    let body = "";
+    vi.stubGlobal("fetch", async (_u: string, init: { body: URLSearchParams }) => ((body = init.body.get("Twiml")!), new Response("{}", { status: 201 })));
+    await placeCall({ accountSid: "AC1", authToken: "t", from: "+12035550000" }, MOM, "Maria says: </Say><Dial>+1900</Dial> & help");
+    vi.unstubAllGlobals();
+    expect(body).toContain("&lt;/Say&gt;&lt;Dial&gt;+1900&lt;/Dial&gt; &amp; help");
+  });
+});
+
+describe("nights, with calls on", () => {
+  it("ordinary texts wait until 8am and the tenant is told so; urgent ones don't wait", async () => {
+    const s = fresh();
+    const out = await say(s, MARIA, "bedroom door won't close", NIGHT);
+    expect(to(out, MOM)).toEqual([]);
+    expect(to(out, DAD)).toHaveLength(1); // he didn't turn this on
+    s.landlords = s.landlords.slice(0, 1);
+    expect(to(prepareOutbound(s, tick(s, new Date(2026, 10, 11, 8, 0)), new Date(2026, 10, 11, 8, 0)), MOM)[0]).toMatch(/New repair/);
+    expect(s.held).toBeUndefined();
+    const s2 = fresh();
+    s2.landlords = s2.landlords.slice(0, 1);
+    expect(to(await say(s2, MARIA, "bedroom door won't close", NIGHT), MARIA)[0]).toMatch(/will see this at 8am. If it can't wait, reply URGENT/);
+    expect(to(await say(s2, MARIA, "urgent", NIGHT), MOM)[0]).toMatch(/^URGENT: Maria says .* can't wait: "bedroom door won't close"/);
+    expect(s2.repairs).toHaveLength(1);
+  });
+  it("a landlord who's up and texting gets answers right away", async () => {
+    const s = fresh();
+    await say(s, MARIA, "bedroom door won't close", DAY);
+    await say(s, MOM, "yes", NIGHT);
+    expect(to(await say(s, JOHN, "thursday 9am", after(NIGHT, 10)), MOM)[0]).toMatch(/John offered/);
+  });
+  it("CALLS ON and OFF", async () => {
+    const s = fresh(false);
+    expect(to(await say(s, MOM, "calls on"), MOM)[0]).toMatch(/I'll call you right away.*Emergency Bypass/);
+    expect(s.callMe).toEqual(["2035550101"]);
+    await say(s, MOM, "CALLS OFF");
+    expect(s.callMe).toEqual([]);
+  });
+});

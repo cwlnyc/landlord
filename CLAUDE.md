@@ -22,3 +22,4 @@ See README.md for what this is and how to run it. Rules that matter when changin
 - "Please stop texting me" counts as STOP (`asksToStop`). When it's unclear and the AI can't say, treat it as a stop.
 - Free-form texts go through `src/talk.ts`: the AI returns a command or an answer, never both, and only the engine acts. When a feature is added or changes, update `GUIDE` (the AI only knows what it says) and `LANDLORD_COMMAND_LIST` in ai.ts. `tenantContext` must never include anyone else's name, number or home.
 - Never just forward a tenant's problem while the AI is on: every report starts a `troubleshoot` (a guide or `GENERAL`), and a different problem is always its own repair (`startsNew`).
+- Only landlords who texted CALLS ON are ever phoned (`src/alerts.ts`), never tenants or repair people: automated calls need consent. Anything about an emergency or urgent repair must carry its `level`, or it can be held until 8am.

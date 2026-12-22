@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { makeAi } from "./ai.js";
+import { dueCalls } from "./alerts.js";
 import { digits, tick } from "./engine.js";
 import { prepareOutbound } from "./compliance.js";
 import { receive } from "./interpret.js";
@@ -8,7 +9,7 @@ import "./inflate.js";
 import { startSetupPage } from "./setup-page.js";
 import { findCloudflared, startTunnel } from "./tunnel.js";
 import { translateOut } from "./translate.js";
-import { EMPTY_TWIML, isFromTwilio, readInbound, sendSms, setWebhook, toE164, type TwilioConfig } from "./twilio.js";
+import { EMPTY_TWIML, isFromTwilio, placeCall, readInbound, sendSms, setWebhook, toE164, type TwilioConfig } from "./twilio.js";
 import type { Outbound, State } from "./types.js";
 
 /**
@@ -102,6 +103,25 @@ async function deliver(out: Outbound[]) {
   }
 }
 
+/** Calls landlords about emergencies nobody has answered yet. */
+async function ring() {
+  const calls = dueCalls(state, new Date());
+  if (!calls.length) return;
+  save();
+  for (const c of calls) {
+    if (ALLOW_ONLY.length && !ALLOW_ONLY.includes(digits(c.to))) {
+      console.log(`[ALLOW_ONLY, not called] ${c.to}: ${c.say}`);
+      continue;
+    }
+    try {
+      await placeCall(cfg, c.to, c.say);
+      console.log(`Calling ${c.to}: ${c.say}`);
+    } catch (error) {
+      console.error(String(error));
+    }
+  }
+}
+
 // One text at a time, so two arriving together can't trip over each other.
 let queue = Promise.resolve();
 const serial = (job: () => Promise<void>) => {
@@ -143,6 +163,7 @@ const server = createServer(async (req, res) => {
     if (understoodAs) console.log(`   AI read it as: ${understoodAs}`);
     save();
     await deliver(out);
+    await ring();
   });
 });
 
@@ -200,5 +221,6 @@ setInterval(() => {
       save();
       await deliver(out);
     }
+    await ring();
   });
 }, 60_000);

@@ -199,7 +199,7 @@ const pages = {
 </ol>
 
 <h2>Landlords</h2>
-<p>Landlords sign up for the service themselves, agree to the <a href="terms.html">terms</a>, and get a first text with HELP and STOP instructions.</p>
+<p>Landlords sign up for the service themselves, agree to the <a href="terms.html">terms</a>, and get a first text with HELP and STOP instructions. A landlord can also ask for automated phone calls about emergencies and urgent repairs by texting CALLS ON, and stop them any time with CALLS OFF. Tenants and repair contacts are never called.</p>
 
 <h2>Script a landlord reads or gives (in person, by phone, or in writing)</h2>
 <blockquote>We now use ${esc(P)}, a text line for repairs and rent. You can text it to report a repair, and you'll get texts from ${esc(P)} about repair visits and rent reminders for your home (repair contacts get texts about jobs). Message frequency varies. Message and data rates may apply. Reply STOP at any time to stop, or HELP for help. Privacy policy: https://repairline-legal.pages.dev/privacy. Terms: https://repairline-legal.pages.dev/terms. This is optional and doesn't affect your lease. Do you agree to get these texts? (Yes / No)</blockquote>

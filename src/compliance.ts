@@ -1,3 +1,4 @@
+import { holdForMorning } from "./alerts.js";
 import { digits } from "./engine.js";
 import type { Outbound, State } from "./types.js";
 
@@ -94,9 +95,14 @@ export const BRAND = "Landlord Line";
 export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbound[] {
   const welcomed = new Set(state.welcomed ?? []);
   const ready: Outbound[] = [];
+  const offers: Outbound[] = [];
   for (const o of out) {
     const d = digits(o.to);
     if (isOptedOut(state, o.to)) continue;
+    if (holdForMorning(state, o, now)) {
+      state.held = [...(state.held ?? []), o];
+      continue;
+    }
     if (!welcomed.has(d)) {
       const hello = welcomeText(state, o.to);
       if (hello) ready.push({ to: o.to, body: hello });
@@ -107,12 +113,19 @@ export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbo
       };
     }
     // Carriers want the registered brand in every text to tenants and repair people.
-    const branded = whoIs(state, o.to)?.role === "landlord" || o.body.includes(BRAND) ? o : { ...o, body: `${BRAND}: ${o.body}` };
+    // A landlord sees at a glance which ones matter.
+    const landlord = whoIs(state, o.to)?.role === "landlord";
+    const branded = landlord ? (o.level ? { ...o, body: `${o.level.toUpperCase()}: ${o.body}` } : o) : o.body.includes(BRAND) ? o : { ...o, body: `${BRAND}: ${o.body}` };
     ready.push(branded);
+    // Once, and as its own text, so YES still plainly answers "Send Sam?".
+    if (landlord && o.level && !state.callMe?.length && !state.callsOffered) {
+      offers.push({ to: o.to, body: "By the way, want me to phone you for ones like this, so you hear it even on Do Not Disturb? Reply CALLS ON." });
+    }
     state.lastSent = { ...state.lastSent, [d]: branded.body };
   }
+  if (offers.length) state.callsOffered = true;
   state.welcomed = [...welcomed];
-  return ready;
+  return [...ready, ...offers];
 }
 
 /** Takes someone off the line. `sayIt`: whether the one confirmation the rules allow is ours to send (Twilio sends it for STOP itself). */

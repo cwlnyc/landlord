@@ -4,6 +4,7 @@ import { followUpQuestion, intakeReply, safetyTip } from "./intake.js";
 import { GENERAL, MAX_QUESTIONS, MAX_STEPS, clip, isDanger, lifeSafety, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
 import { isHazard, readResolved } from "./resolved.js";
+import { type Level, callsCommand, holdForMorning, raiseAlert } from "./alerts.js";
 import { introduce, offerImport } from "./people.js";
 import { asksSomething } from "./talk.js";
 import { answerSetup, dropPending, listPeople, pendingFor, readAdd, startAdd, startRemove } from "./setup.js";
@@ -39,7 +40,7 @@ const HOUR = 60 * MINUTE;
 // "sure", "go ahead", "sounds good", "nah", "not him".
 const YES_WORDS = ["YES", "Y", "YEP", "YUP", "YEAH", "YEA", "YA", "OK", "OKAY", "SURE", "K", "GO", "PLEASE", "PLS", "SOUNDS", "ABSOLUTELY", "DEFINITELY"];
 const NO_WORDS = ["NO", "N", "NOPE", "NAH", "DONT", "NOT"];
-export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", "TELL", "ASK", ...YES_WORDS, ...NO_WORDS];
+export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", "TELL", "ASK", "CALLS", ...YES_WORDS, ...NO_WORDS];
 
 export function digits(phone: string): string {
   return phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -85,8 +86,8 @@ function textable(state: State): Vendor[] {
   return state.vendors.filter((v) => v.textable !== false);
 }
 
-function toLandlords(state: State, body: string): Outbound[] {
-  return state.landlords.map((l) => ({ to: l.phone, body }));
+function toLandlords(state: State, body: string, level?: Level): Outbound[] {
+  return state.landlords.map((l) => ({ to: l.phone, body, ...(level ? { level } : {}) }));
 }
 
 function vendorList(state: State): string {
@@ -294,6 +295,7 @@ export function isNewRepair(state: State, from: string, body: string, about?: Te
   const unit = unitFrom(state, from);
   if (!unit || landlordOf(state, from) || vendorFrom(state, from)) return false;
   const text = body.trim();
+  if (readsUrgency(text)?.[3] && openFor(state, unit)) return false;
   if (startsNew(state, unit, text, about)) return true;
   if (typeof about === "number" || troubleshooting(state, unit)) return false;
   if (saysResolved(state, from, text, new Date()) === true) return false;
@@ -330,7 +332,7 @@ function startsNew(state: State, unit: Unit, text: string, about?: TextHints["ab
 export function toSort(state: State, from: string, body: string, now: Date): { id: number; text: string }[] {
   const unit = unitFrom(state, from);
   const text = body.trim();
-  if (!unit || !text || landlordOf(state, from) || vendorFrom(state, from) || isRentText(text) || lifeSafety(text)) return [];
+  if (!unit || !text || landlordOf(state, from) || vendorFrom(state, from) || isRentText(text) || lifeSafety(text) || readsUrgency(text)?.[3]) return [];
   if (saysResolved(state, from, text, now) === true) return [];
   const open = state.repairs.filter((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep);
   const waiting = open.find((r) => r.status === "asking-tenant");
@@ -359,7 +361,7 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
   const asked = isNew ? undefined : questionFor(state, unit);
   if (asked && (text || media.length)) return relayToVendor(state, asked, unit, text, media);
   // Walking through a simple fix together: their texts are answers to it.
-  const fixing = isNew ? undefined : troubleshooting(state, unit, hints.about);
+  const fixing = isNew || readsUrgency(text)?.[3] ? undefined : troubleshooting(state, unit, hints.about);
   if (fixing && (text || media.length)) return troubleshootTurn(state, fixing, unit, text, media, now);
 
   const waiting = state.repairs.find(
@@ -379,11 +381,21 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
   } else if (waiting && (isYes(text) || isNo(text))) {
     return isYes(text) ? tenantConfirms(state, waiting, now) : tenantDeclines(state, waiting);
   }
+  // "it's urgent": the tenant can say so too, and the landlord hears it now.
+  const pressing = readsUrgency(text)?.[3] ? openFor(state, unit) : undefined;
+  if (pressing) {
+    pressing.urgent = true;
+    raiseAlert(state, pressing, unit, "urgent", pressing.text, now);
+    return [
+      { to: unit.tenant.phone, body: "OK, I'm letting your landlord know right now that it's urgent. If anyone could get hurt, call 911." },
+      ...toLandlords(state, `${unit.tenant.name} says ${placeOf(state, pressing)} can't wait: "${pressing.text}"${pressing.findings ? `\n${pressing.findings}` : ""}${pressing.status === "new" ? `\n${suggest(state, pressing)}` : ""}`, "urgent"),
+    ];
+  }
   if (isRentText(text)) return tenantRentText(state, unit, text, now);
   // Just reported something: what they send next is more about it.
   const about = state.repairs.find((r) => r.id === hints.about && r.unitId === unit.id && OPEN.includes(r.status));
   const open = isNew ? undefined : (about ?? intakeFor(state, unit, now));
-  if (open && (text || media.length)) return addDetails(state, open, unit, text, media);
+  if (open && (text || media.length)) return addDetails(state, open, unit, text, media, now);
   if (!text && media.length) {
     return [{ to: unit.tenant.phone, body: "Thanks for the photo. What's the problem? Text a few words and I'll tell your landlord." }];
   }
@@ -400,6 +412,11 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
     intakeLeft: 2,
   };
   state.repairs.push(repair);
+  const level: Level | undefined = lifeSafety(text) ? "emergency" : repair.urgent ? "urgent" : undefined;
+  if (level) raiseAlert(state, repair, unit, level, text, now);
+  // At night a landlord with calls on gets this at 8am, so don't say they've been told.
+  const waits = state.landlords.every((l) => holdForMorning(state, { to: l.phone, body: "", ...(level ? { level } : {}) }, now));
+  const told = (body: string) => (waits ? body.replace("I've told your landlord.", "Your landlord will see this at 8am. If it can't wait, reply URGENT.") : body);
   // With the AI on, every report gets worked on with the tenant, except danger: that goes straight out.
   const topic = hints.canTroubleshoot && !lifeSafety(text) ? (topicFor(text, repair.trade) ?? GENERAL) : null;
   if (topic === GENERAL) {
@@ -407,10 +424,11 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
     repair.intakeLeft = 0;
     repair.troubleshoot = { topic: topic.id, turns: [], status: "active", lastAt: now.toISOString() };
     return [
-      { to: unit.tenant.phone, body: `Got it, thanks ${unit.tenant.name}. I've told your landlord.${tip ? ` ${tip}` : ""} A couple of quick questions, so the right person comes ready.` },
+      { to: unit.tenant.phone, body: told(`Got it, thanks ${unit.tenant.name}. I've told your landlord.${tip ? ` ${tip}` : ""} A couple of quick questions, so the right person comes ready.`) },
       ...toLandlords(
         state,
-        `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\nI'm asking ${unit.tenant.name} a few questions to pin it down, and I'll tell you what it looks like. To send someone now instead: ${suggest(state, repair)}`,
+        `New repair at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\nI'm asking ${unit.tenant.name} a few questions to pin it down, and I'll tell you what it looks like. To send someone now instead: ${suggest(state, repair)}`,
+        level,
       ).map((o) => (media.length ? { ...o, media } : o)),
     ];
   }
@@ -419,18 +437,20 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
     repair.intakeLeft = 0;
     repair.troubleshoot = { topic: topic.id, turns: [], status: "active", lastAt: now.toISOString() };
     return [
-      { to: unit.tenant.phone, body: `Got it, thanks ${unit.tenant.name}. I've told your landlord. This is often something quick, so let's check a couple of things together first.` },
+      { to: unit.tenant.phone, body: told(`Got it, thanks ${unit.tenant.name}. I've told your landlord. This is often something quick, so let's check a couple of things together first.`) },
       ...toLandlords(
         state,
-        `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\nI'm walking ${unit.tenant.name} through the usual quick fix first (${topic.label}) and I'll tell you how it goes. To send someone now instead: ${suggest(state, repair)}`,
+        `New repair at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\nI'm walking ${unit.tenant.name} through the usual quick fix first (${topic.label}) and I'll tell you how it goes. To send someone now instead: ${suggest(state, repair)}`,
+        level,
       ).map((o) => (media.length ? { ...o, media } : o)),
     ];
   }
   return [
-    { to: unit.tenant.phone, body: intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0, lifeSafety(text)) },
+    { to: unit.tenant.phone, body: told(intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0, lifeSafety(text))) },
     ...toLandlords(
       state,
-      `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\n${suggest(state, repair)}`,
+      `New repair at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\n${suggest(state, repair)}`,
+      level,
     ).map((o) => (media.length ? { ...o, media } : o)),
   ];
 }
@@ -534,7 +554,9 @@ function intakeFor(state: State, unit: Unit, now: Date): Repair | undefined {
 }
 
 /** More about a repair from the tenant: saved, and passed to the landlord and any repair person on it. */
-function addDetails(state: State, repair: Repair, unit: Unit, text: string, media: string[]): Outbound[] {
+function addDetails(state: State, repair: Repair, unit: Unit, text: string, media: string[], now: Date): Outbound[] {
+  const danger = lifeSafety(text);
+  if (danger) raiseAlert(state, repair, unit, "emergency", text, now);
   if (text) repair.details = [...(repair.details ?? []), text];
   if (media.length) repair.photos = [...(repair.photos ?? []), ...media];
   // Words and a photo is all the repair person needs; otherwise one more text counts.
@@ -549,6 +571,7 @@ function addDetails(state: State, repair: Repair, unit: Unit, text: string, medi
     ...toLandlords(
       state,
       `${name} added about ${placeOf(state, repair)}: ${said}${repair.status === "new" && repair.suggested ? `\n\n${suggest(state, repair)}` : ""}`,
+      danger ? "emergency" : undefined,
     ).map(withMedia),
   ];
   const vendor = vendorOf(state, repair);
@@ -942,6 +965,7 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   if (command === "ADD") return startAdd(state, landlord, rest.join(" "));
   if (command === "REMOVE") return startRemove(state, landlord, rest.join(" "));
   if (command === "TENANTS") return reply(listPeople(state));
+  if (command === "CALLS") return reply(callsCommand(state, landlord.phone, rest[0]));
   if (command === "TELL" || command === "ASK") return passOn(state, landlord, text, now);
 
   if (state.pendingContact && !LANDLORD_COMMANDS.includes(command)) {
@@ -1082,20 +1106,21 @@ export const awaitingOrActive = (state: State, from: string): boolean => {
 function troubleshootTurn(state: State, repair: Repair, unit: Unit, text: string, media: string[], now: Date): Outbound[] {
   if (media.length) repair.photos = [...(repair.photos ?? []), ...media];
   // Questions only: a leak is what they're about, not a reason to stop. With steps to try, any danger is.
-  if (repair.troubleshoot!.topic === GENERAL.id ? lifeSafety(text) : isDanger(text)) return stopUnsafe(state, repair, text);
+  if (repair.troubleshoot!.topic === GENERAL.id ? lifeSafety(text) : isDanger(text)) return stopUnsafe(state, repair, text, now);
   repair.troubleshoot!.turns.push({ who: "tenant", text: text || "(sent a photo)" });
   repair.troubleshoot!.lastAt = now.toISOString();
   return [];
 }
 
-function stopUnsafe(state: State, repair: Repair, said: string): Outbound[] {
+function stopUnsafe(state: State, repair: Repair, said: string, now: Date): Outbound[] {
   const unit = unitOf(state, repair);
+  raiseAlert(state, repair, unit, "emergency", said, now);
   repair.troubleshoot!.status = "stopped";
   repair.urgent = true;
   repair.details = [...(repair.details ?? []), said]; // whoever comes hears it too
   return [
     { to: unit.tenant.phone, body: `${safetyTip(said) ?? "Please stop and stay safe; don't try anything else."} I've told your landlord this is urgent.` },
-    ...toLandlords(state, `Stopped the walkthrough at ${placeOf(state, repair)}: ${unit.tenant.name} says "${said}". This sounds urgent.\n${suggest(state, repair)}`),
+    ...toLandlords(state, `Stopped the walkthrough at ${placeOf(state, repair)}: ${unit.tenant.name} says "${said}". This sounds urgent.\n${suggest(state, repair)}`, "emergency"),
   ];
 }
 
@@ -1106,7 +1131,7 @@ function handOff(state: State, repair: Repair, why: string, cause?: string | nul
   repair.intakeLeft = 2; // what they send next still belongs to this
   return [
     { to: unit.tenant.phone, body: asked ? `Thanks ${unit.tenant.name}, that helps. I've passed it all to your landlord, and I'll text you when there's a time.` : `Thanks for trying that, ${unit.tenant.name}. I'll have your landlord send someone.` },
-    ...toLandlords(state, `${placeOf(state, repair)}: ${why}. It ${asked ? "needs" : "still needs"} a repair person.${cause ? `\nMost likely: ${cause}. They'll need to confirm it.` : ""}\n${suggest(state, repair)}`),
+    ...toLandlords(state, `${placeOf(state, repair)}: ${why}. It ${asked ? "needs" : "still needs"} a repair person.${cause ? `\nMost likely: ${cause}. They'll need to confirm it.` : ""}\n${suggest(state, repair)}`, isUrgent(repair) ? "urgent" : undefined),
   ];
 }
 
@@ -1117,7 +1142,7 @@ function askPlainly(state: State, repair: Repair): Outbound[] {
   repair.intakeLeft = 2;
   return [
     { to: unit.tenant.phone, body: `To help the repair person: ${followUpQuestion(repair.text, needOf(repair))}${repair.photos?.length ? "" : " A photo or short video helps too. You can send it right here."}` },
-    ...toLandlords(state, `I couldn't work through ${placeOf(state, repair)} with ${unit.tenant.name} just now (the AI isn't answering), so I asked them for the details and I'll pass those on.\n${suggest(state, repair)}`),
+    ...toLandlords(state, `I couldn't work through ${placeOf(state, repair)} with ${unit.tenant.name} just now (the AI isn't answering), so I asked them for the details and I'll pass those on.\n${suggest(state, repair)}`, isUrgent(repair) ? "urgent" : undefined),
   ];
 }
 
@@ -1132,7 +1157,7 @@ export function troubleshootStep(state: State, repairId: number, step: Troublesh
   const unit = unitOf(state, repair);
   const summary = clip(step?.summary ?? "", 220);
   // Unsafe wins over everything else, even a reply that came back empty.
-  if (step?.status === "unsafe") return stopUnsafe(state, repair, tr.turns.filter((t) => t.who === "tenant").pop()?.text ?? repair.text);
+  if (step?.status === "unsafe") return stopUnsafe(state, repair, tr.turns.filter((t) => t.who === "tenant").pop()?.text ?? repair.text, now);
   const steps = tr.turns.filter((t) => t.who === "line").length;
   const general = tr.topic === GENERAL.id;
   const cause = clip(step?.cause ?? "", 120).replace(/[.\s]+$/, "") || null;
@@ -1417,6 +1442,11 @@ export function tick(state: State, now: Date): Outbound[] {
   const out: Outbound[] = [];
   // Automatic texts wait for daytime; everything here is retried each tick.
   if (isQuietHour(now)) return out;
+  // What waited overnight, first.
+  if (state.held?.length) {
+    out.push(...state.held);
+    delete state.held;
+  }
   for (const r of state.repairs) {
     if (r.status !== "confirmed" || !r.slot) continue;
     const at = new Date(r.slot).getTime();

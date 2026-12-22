@@ -117,6 +117,16 @@ export type State = {
   lastFound?: number;
   /** The last text the line sent each number, so a short answer is read in context. */
   lastSent?: Record<string, string>;
+  /** Landlords (digits) who said yes to being called about emergencies. */
+  callMe?: string[];
+  /** Repairs to call the landlords about until one of them answers. */
+  alerts?: import("./alerts.js").Alert[];
+  /** When each landlord last texted, so a reply at 11pm isn't held until morning. */
+  awake?: Record<string, string>;
+  /** Texts to landlords waiting for 8am. */
+  held?: Outbound[];
+  /** Whether the landlords were told about emergency calls. */
+  callsOffered?: boolean;
   /** People a landlord just sent a message through the line: their next text goes back to the landlords. */
   relay?: string[];
   /** The last few things said in conversation with someone, by number. */
@@ -164,4 +174,6 @@ export type Outbound = {
   body: string;
   /** Links to photos or videos sent along (a picture message). */
   media?: string[];
+  /** How much it matters to a landlord (alerts.ts). Nothing means it can wait. */
+  level?: import("./alerts.js").Level;
 };

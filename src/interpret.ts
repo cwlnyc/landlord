@@ -1,4 +1,5 @@
 import type { Ai } from "./ai.js";
+import { landlordAnswered } from "./alerts.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
 import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
@@ -38,6 +39,7 @@ export async function receive(
   /** Downloads whatever was attached: only used when a landlord sends a photo or file of people to add. */
   files?: () => Promise<InFile[]>,
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
+  landlordAnswered(state, from, now);
   const keyword = handleKeyword(state, from, body, now, carrierReplies);
   const toSenderFirst = (keyword: Outbound[]) => {
     // The STOP/START confirmation always reaches the sender, with no welcome
