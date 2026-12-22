@@ -3,6 +3,7 @@ import { pickVendor, readContactCard, readContactName, tradeForProblem, tradeLab
 import { intakeReply, safetyTip } from "./intake.js";
 import { MAX_STEPS, clip, isDanger, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
+import { isHazard, readResolved } from "./resolved.js";
 import { answerSetup, dropPending, listPeople, pendingFor, startAdd, startRemove } from "./setup.js";
 import { formatOffers, formatSlot, mentionsTime, offersTime, parseOffers, parseVisitTime, pickOffer } from "./parse-time.js";
 import { isQuietHour } from "./compliance.js";
@@ -130,6 +131,8 @@ export type TextHints = {
   media?: string[];
   /** The AI can walk a tenant through a simple fix, so a new repair on the safe list starts with that. */
   canTroubleshoot?: boolean;
+  /** The AI read this as the tenant saying their repair is over. */
+  resolved?: boolean;
 };
 
 export function handleText(state: State, from: string, body: string, now: Date, hints: TextHints = {}): Outbound[] {
@@ -197,6 +200,7 @@ function needsHelpWithout(state: State, from: string, body: string, now: Date): 
 
   const unit = unitFrom(state, from);
   if (unit) {
+    if (saysResolved(state, from, text, now) === true) return null;
     if (questionFor(state, unit) || (!state.repairs.some((r) => r.unitId === unit.id && r.status === "asking-tenant") && intakeFor(state, unit, now))) return null;
     const waiting = state.repairs.find((r) => r.unitId === unit.id && r.status === "asking-tenant");
     if (!waiting) return null;
@@ -264,6 +268,7 @@ export function isNewRepair(state: State, from: string, body: string): boolean {
   if (!unit || landlordOf(state, from) || vendorFrom(state, from)) return false;
   if (troubleshooting(state, unit)) return false;
   const text = body.trim();
+  if (saysResolved(state, from, text, new Date()) === true) return false;
   if (questionFor(state, unit) || intakeFor(state, unit, new Date())) return false;
   const waiting = state.repairs.find((r) => r.unitId === unit.id && r.status === "asking-tenant");
   if (waiting?.offers?.length && (pickOffer(waiting.offers, text, new Date()) !== null || isYes(text))) return false;
@@ -277,6 +282,8 @@ export function needOf(repair: Repair): string | null {
 
 function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: TextHints = {}): Outbound[] {
   const media = hints.media ?? [];
+  // "False alarm": before anything reads it as an answer, a detail or a new repair.
+  if (hints.resolved || saysResolved(state, unit.tenant.phone, text, now) === true) return tenantResolved(state, unit, text, media);
   // The repair person asked something: pass the answer (and any photos) on.
   const asked = questionFor(state, unit);
   if (asked && (text || media.length)) return relayToVendor(state, asked, unit, text, media);
@@ -341,6 +348,79 @@ function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: Te
       `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\n${suggest(state, repair)}`,
     ).map((o) => (media.length ? { ...o, media } : o)),
   ];
+}
+
+/** The tenant's repair they'd mean by "it": the newest one still open. */
+function openFor(state: State, unit: Unit): Repair | undefined {
+  return [...state.repairs].reverse().find((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep);
+}
+
+/**
+ * Whether a tenant is saying their repair is over ("false alarm", "it's
+ * working now"). true or false when the words settle it; "ask" when there's
+ * an open repair and the AI should read it.
+ */
+export function saysResolved(state: State, from: string, body: string, now: Date): boolean | "ask" {
+  const unit = unitFrom(state, from);
+  const text = body.trim();
+  if (!unit || !text || landlordOf(state, from) || vendorFrom(state, from)) return false;
+  const repair = openFor(state, unit);
+  // A new danger is never waved off, even next to "false alarm about the sink".
+  if (isHazard(text) && !(repair && isHazard(repair.text))) return false;
+  const said = readResolved(text);
+  // In a walkthrough "it works now" is an answer to the last step; only "false alarm" ends it here.
+  if (repair && troubleshooting(state, unit)) return said === "alarm";
+  if (said !== "ask") return true;
+  if (!repair || isDanger(text) || isRentText(text)) return false;
+  const waiting = repair.status === "asking-tenant";
+  if (waiting && (isYes(text) || isNo(text) || (repair.offers?.length && pickOffer(repair.offers, text, now) !== null))) return false;
+  return "ask";
+}
+
+/** Passed to the landlord, who decides whether to close it. A tenant's word alone never does. */
+function tenantResolved(state: State, unit: Unit, text: string, media: string[]): Outbound[] {
+  const repair = openFor(state, unit);
+  const name = unit.tenant.name;
+  if (!repair) return [{ to: unit.tenant.phone, body: "No problem! Nothing's open for you right now. If something comes up, just text me." }];
+  if (repair.troubleshoot?.status === "active") repair.troubleshoot.status = "stopped";
+  delete repair.suggested; // YES now answers "close it?", not "send John?"
+  repair.intakeLeft = 0;
+  state.pendingClose = Object.fromEntries(state.landlords.map((l) => [digits(l.phone), repair.id]));
+  const danger = isHazard([repair.text, ...(repair.details ?? [])].join(". "));
+  const vendor = vendorOf(state, repair);
+  const visit = !vendor || repair.status === "new" ? "" : repair.status === "confirmed" && repair.slot ? ` ${vendor.name} is booked for ${formatSlot(repair.slot)}.` : ` ${vendor.name} has been asked to come.`;
+  return [
+    {
+      to: unit.tenant.phone,
+      body: danger
+        ? "Thanks for telling me. I've let your landlord know. If you notice any sign of it again, get everyone out first and call 911, then text me."
+        : "Good to know, thanks! I've told your landlord. If it comes back, just text me.",
+    },
+    ...toLandlords(
+      state,
+      `${name} says ${placeOf(state, repair)} is OK now: "${text}"\nThe report was: "${repair.text}".${visit}\n\n${danger ? `This was a safety report, so call ${name} to make sure first. ` : ""}Close it${visit ? ` and tell ${vendor!.name}` : ""}? Reply YES to close it or NO to keep it open.`,
+    ).map((o) => (media.length ? { ...o, media } : o)),
+  ];
+}
+
+/** Closes a repair that isn't needed, and tells anyone who'd otherwise turn up or wait in. */
+function callOff(state: State, repair: Repair): Outbound[] {
+  const was = repair.status;
+  const vendor = vendorOf(state, repair);
+  const unit = unitOf(state, repair);
+  repair.status = "cancelled";
+  delete repair.suggested;
+  const out: Outbound[] = [];
+  let note = "";
+  if (vendor && was !== "new") {
+    if (vendor.textable === false) note = ` ${vendor.name} doesn't get texts, so call them at ${vendor.phone} to cancel.`;
+    else {
+      note = ` I've told ${vendor.name}.`;
+      out.push({ to: vendor.phone, body: `The job at ${unit.address} is called off${was === "confirmed" && repair.slot ? `, so no need to come ${formatSlot(repair.slot)}` : ""}. Sorry for the change, and thanks!` });
+    }
+  }
+  if (was === "confirmed" && repair.slot) out.push({ to: unit.tenant.phone, body: `The repair visit on ${formatSlot(repair.slot)} is called off. If you still need it, text me.` });
+  return [...toLandlords(state, `${placeOf(state, repair)} marked cancelled.${note}`), ...out];
 }
 
 const INTAKE_HOURS = 12;
@@ -442,6 +522,7 @@ export const SUGGEST_SEARCH = "FIND";
  * suggestion is remembered), and "send Rob instead" picks someone else.
  */
 function suggest(state: State, repair: Repair): string {
+  delete state.pendingClose; // a newer question: YES answers this one
   const unit = unitOf(state, repair);
   const need = needOf(repair);
   const town = townOf(unit);
@@ -467,7 +548,7 @@ function suggest(state: State, repair: Repair): string {
  * (e.g. "FIND plumber #3"), so the caller can run the search. Else null.
  */
 export function searchFromYes(state: State, from: string, body: string): string | null {
-  if (!landlordOf(state, from)) return null;
+  if (!landlordOf(state, from) || state.pendingClose?.[digits(from)] !== undefined) return null;
   const [word = "", idWord] = body.trim().split(/\s+/);
   if (!YES_WORDS.includes(word.toUpperCase().replace(/[^A-Z]/g, ""))) return null;
   const id = idArg(idWord);
@@ -711,6 +792,16 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
     if (answer !== null && !/^\d/.test(rest[0] ?? "")) return answerSetup(state, landlord, answer, now)!;
     dropPending(state, landlord);
   }
+  const closing = state.pendingClose?.[digits(landlord.phone)];
+  if (closing !== undefined && (YES_WORDS.includes(command) || NO_WORDS.includes(command))) {
+    const id = idArg(rest[0]);
+    const repair = state.repairs.find((r) => r.id === closing && OPEN.includes(r.status));
+    if (repair && (Number.isNaN(id) || id === closing)) {
+      delete state.pendingClose;
+      if (YES_WORDS.includes(command)) return callOff(state, repair);
+      return toLandlords(state, `OK, keeping ${placeOf(state, repair)} open.${repair.status === "new" ? ` ${suggest(state, repair)}` : ""}`);
+    }
+  }
   if (command === "ADD") return startAdd(state, landlord, rest.join(" "));
   if (command === "REMOVE") return startRemove(state, landlord, rest.join(" "));
   if (command === "TENANTS") return reply(listPeople(state));
@@ -807,8 +898,9 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
     const id = idArg(rest[0]);
     const repair = state.repairs.find((r) => r.id === id && OPEN.includes(r.status));
     if (!repair) return reply(`Which one? Reply ${command} + the repair number, e.g. ${command} 3.`);
-    repair.status = command === "DONE" ? "done" : "cancelled";
-    return toLandlords(state, `${placeOf(state, repair)} marked ${repair.status}.`);
+    if (command === "CANCEL") return callOff(state, repair);
+    repair.status = "done";
+    return toLandlords(state, `${placeOf(state, repair)} marked done.`);
   }
 
   return reply(HELP);

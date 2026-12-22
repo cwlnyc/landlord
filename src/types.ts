@@ -117,6 +117,8 @@ export type State = {
   lastSent?: Record<string, string>;
   /** Landlords the line just asked "what kind of repair person?", by number, with the repair. */
   pendingFind?: Record<string, number>;
+  /** A tenant said a repair is over: landlord number -> the repair they were asked to close. */
+  pendingClose?: Record<string, number>;
   /** Asked "what town is it in?" before a search: landlord number -> what to search for once they answer. */
   pendingTown?: Record<string, { repairId: number; trade: string }>;
   /** Landlords the line asked who they booked (after a search, or a call-back). */

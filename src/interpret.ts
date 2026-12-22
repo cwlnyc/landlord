@@ -1,6 +1,6 @@
 import type { Ai } from "./ai.js";
 import { handleKeyword, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, searchFromTown, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, saysResolved, searchFromTown, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
 import { languageFromWords, translateIn, translateOut } from "./translate.js";
@@ -112,7 +112,18 @@ async function respond(
   const search = booking ? null : (searchFromTown(state, from, text) ?? searchFromYes(state, from, text));
   if (search) text = search;
 
-  const help = search || booking || !text ? null : needsHelp(state, from, text, now);
+  // "False alarm" and the like: plain words are read by the engine, the rest by the AI.
+  let resolved = false;
+  const over = saysResolved(state, from, text, now);
+  if (over === "ask" && ai.resolved) {
+    try {
+      resolved = await ai.resolved(text);
+    } catch (error) {
+      console.error("resolved failed:", error); // carries on as before: a detail or a new report
+    }
+  }
+
+  const help = resolved || search || booking || !text ? null : needsHelp(state, from, text, now);
   if (help && ai.understand) {
     try {
       const command = await ai.understand({ ...help, text, now, valid: (c) => usableReply(help.role, c, now), same: (a, b) => sameReply(help.role, a, b, now) });
@@ -144,7 +155,7 @@ async function respond(
   // here" is; "the heater makes a small noise" isn't), and picks the trade
   // when the words don't say ("half the apartment went dark").
   let hints: TextHints = { media };
-  if (ai.triage && text && isNewRepair(state, from, text)) {
+  if (!resolved && ai.triage && text && isNewRepair(state, from, text)) {
     try {
       const t = await ai.triage(text);
       if (t) hints = { media, trade: tradeForProblem(text) ? null : t.trade, urgent: t.urgent };
@@ -152,7 +163,7 @@ async function respond(
       console.error("triage failed:", error);
     }
   }
-  const out = handleText(state, from, text, now, { ...hints, canTroubleshoot: !!ai.troubleshoot });
+  const out = handleText(state, from, text, now, { ...hints, resolved, canTroubleshoot: !!ai.troubleshoot });
   // Walking the tenant through a simple fix: the AI writes the next step. If it
   // fails, the step is null and the landlord is offered a repair person instead.
   const fixing = ai.troubleshoot ? awaitingTroubleshoot(state, from) : undefined;

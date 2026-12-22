@@ -35,6 +35,7 @@ As the repair person, `tomorrow 8am`. As the tenant, `1`. Then press
 | Landlord | `YES` | sends the person the bot suggested (`YES 3` for #3); `NO` to pick yourself |
 | Landlord | *shares a contact card* | saves a repair person; "John handyman Hamden" gives name, trade and town |
 | Landlord | `SEND JOHN` | asks John about the newest repair (`SEND JOHN 3` for #3) |
+| Tenant | `false alarm`, `never mind`, `it's working now` | the landlord hears it and is asked whether to close the repair; YES also tells a booked repair person not to come. After a gas or smoke report they're told to call first |
 | Landlord | `ADD MARIA 203-555-0201 12 Oak St, Unit 1` | adds a tenant (and their unit) once you answer YES to "have they agreed to texts?"; the same address means a new tenant moved in |
 | Landlord | `ADD LANDLORD DAD 203-555-0102` | adds another landlord |
 | Landlord | `TENANTS` | everyone on the line |
