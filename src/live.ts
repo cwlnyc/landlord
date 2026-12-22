@@ -4,6 +4,8 @@ import { makeAi } from "./ai.js";
 import { digits, tick } from "./engine.js";
 import { prepareOutbound } from "./compliance.js";
 import { receive } from "./interpret.js";
+import "./inflate.js";
+import { startSetupPage } from "./setup-page.js";
 import { findCloudflared, startTunnel } from "./tunnel.js";
 import { translateOut } from "./translate.js";
 import { EMPTY_TWIML, isFromTwilio, readInbound, sendSms, setWebhook, toE164, type TwilioConfig } from "./twilio.js";
@@ -131,13 +133,13 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { "content-type": "text/xml" }).end(EMPTY_TWIML);
 
   await serial(async () => {
-    const { from, text, media } = await readInbound(cfg, params);
+    const { from, text, media, files } = await readInbound(cfg, params);
     console.log(`<- ${from}: ${text.split("\n")[0]}${media.length ? ` [+${media.length} photo]` : ""}`);
     // "Looking for plumbers now" goes out as a real text before the search ends.
     const { out, understoodAs } = await receive(state, from, text, new Date(), ai, true, async (early) => {
       save();
       await deliver(early);
-    }, media);
+    }, media, files);
     if (understoodAs) console.log(`   AI read it as: ${understoodAs}`);
     save();
     await deliver(out);
@@ -176,6 +178,19 @@ server.listen(PORT, () => {
   console.log(`Repair line LIVE on port ${PORT}, number ${cfg.from}`);
   console.log(ai.live ? "AI on" : "AI off (no ANTHROPIC_API_KEY)");
   if (ALLOW_ONLY.length) console.log(`Test mode: only texting ${ALLOW_ONLY.length} allowed number(s).`);
+});
+
+// Its own port, only on this computer: the tunnel forwards PORT, so the internet can't reach this one.
+startSetupPage({
+  port: PORT + 1,
+  ai,
+  state: () => state,
+  add: (work) =>
+    serial(async () => {
+      const out = await translateOut(state, prepareOutbound(state, work(), new Date()), ai.translate);
+      save();
+      void serial(() => deliver(out)); // after answering the page: a long list takes a second a text
+    }),
 });
 
 setInterval(() => {

@@ -111,7 +111,7 @@ describe("adding repair people by sharing a contact", () => {
   it("asks once when the name doesn't say the trade", () => {
     const s = fresh();
     let out = handleText(s, MOM, card("Dave Smith", "(203) 555-0405"), NOW);
-    expect(to(out, MOM)[0]).toMatch(/What do they do, and where\? \(Like: plumber, Hamden\)/);
+    expect(to(out, MOM)[0]).toMatch(/what do they do and where\? \(Like: plumber, Hamden\).*tenant, reply with their address/);
     expect(needsHelp(s, MOM, "electrician hamden", NOW)).toBeNull();
     out = handleText(s, MOM, "electrician hamden", NOW);
     expect(to(out, MOM)[0]).toMatch(/Saved Dave Smith: electrician, Hamden/);

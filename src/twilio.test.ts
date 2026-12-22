@@ -53,7 +53,7 @@ describe("picture messages", () => {
       MediaContentType1: "video/mp4",
       MediaUrl1: "https://api.twilio.com/media/2",
     });
-    expect(got).toEqual({ from: "+12035550201", text: "here", media: ["https://api.twilio.com/media/1", "https://api.twilio.com/media/2"] });
+    expect(got).toMatchObject({ from: "+12035550201", text: "here", media: ["https://api.twilio.com/media/1", "https://api.twilio.com/media/2"] });
   });
 
   it("sends each photo as a MediaUrl", async () => {

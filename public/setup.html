@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Add people · Landlord Line</title>
+<style>
+  :root { --bg:#fff; --raised:#f2f2f7; --fg:#1c1c1e; --muted:#636366; --field:#8e8e93; --line:rgba(60,60,67,.18); --go:#1d7a34; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#000; --raised:#1c1c1e; --fg:#f2f2f7; --muted:#98989f; --field:#636366; --line:rgba(84,84,88,.6); --go:#1b7330; --bad:#ff8a80; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.4 -apple-system,system-ui,sans-serif; }
+  main { max-width:1160px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:20px; margin:32px 0 8px; }
+  p { margin:0 0 12px; } .muted { color:var(--muted); font-size:15px; }
+  :focus-visible { outline:3px solid var(--go); outline-offset:2px; }
+  #drop { display:block; border:2px dashed var(--field); border-radius:16px; padding:28px 16px; text-align:center; background:var(--raised); cursor:pointer; }
+  #drop.over { border-color:var(--go); border-style:solid; }
+  #drop b { display:block; font-size:19px; }
+  #files { position:absolute; width:1px; height:1px; opacity:0; }
+  #files:focus-visible + #drop { outline:3px solid var(--go); outline-offset:2px; }
+  textarea, input, select { font:inherit; font-size:16px; color:var(--fg); background:var(--bg); border:1px solid var(--field); border-radius:8px; padding:8px; width:100%; }
+  textarea { min-height:84px; margin-top:12px; }
+  button { font:inherit; font-weight:600; min-height:44px; padding:0 20px; border-radius:22px; border:0; background:var(--go); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; } button.plain { background:var(--raised); color:var(--fg); }
+  .row { display:grid; grid-template-columns:28px 130px 1.1fr 160px 2fr 90px 70px; gap:8px; align-items:start; padding:10px 0; border-top:1px solid var(--line); }
+  .row.head { font-size:13px; color:var(--muted); border:0; padding-bottom:0; }
+  .row input[type=checkbox] { width:22px; height:22px; margin:9px 0 0; accent-color:var(--go); }
+  .say { grid-column:3 / -1; font-size:15px; } .say.bad { color:var(--bad); } .say.note { color:var(--muted); }
+  .row label span { display:none; }
+  .agree { display:flex; gap:12px; background:var(--raised); border-radius:14px; padding:14px; margin:16px 0; }
+  .agree input { width:22px; height:22px; flex:none; accent-color:var(--go); }
+  .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  #status { min-height:24px; margin:12px 0; } #status.bad { color:var(--bad); }
+  @media (max-width: 860px) {
+    .row.head { display:none; } .row { grid-template-columns:28px 1fr 1fr; } .row label { grid-column:span 1; } .row .wide, .say { grid-column:2 / -1; }
+    .row label span { display:block; font-size:13px; color:var(--muted); } .row .name { grid-column:3; } .row .phone { grid-column:2 / -1; } .row .rent { grid-column:2; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Add people to Landlord Line</h1>
+  <p class="muted" id="now"></p>
+
+  <input id="files" type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.docx,.vcf,.pdf,image/*">
+  <label id="drop" for="files"><b>Drop files here, or click to choose</b>
+    <span class="muted">Contacts (.vcf), spreadsheets (Excel or CSV), PDFs, Word files, photos or screenshots</span></label>
+  <textarea id="text" aria-label="Or paste a list" placeholder="Or paste a list: names, numbers and addresses, or cells copied from a spreadsheet"></textarea>
+  <div class="bar" style="margin-top:12px"><button id="read" type="button">Read the list</button>
+    <span class="muted">Photos and PDFs are read by the AI and cost a few cents.</span></div>
+  <div id="status" role="status"></div>
+
+  <section id="review" hidden>
+    <h2>Check everyone</h2>
+    <p>Check each phone number. One wrong digit texts a stranger. Only ticked rows are added.</p>
+    <div class="bar"><button class="plain" id="all" type="button">Tick everyone who's ready</button><button class="plain" id="none" type="button">Untick all</button></div>
+    <div class="row head" aria-hidden="true"><div></div><div>Who</div><div>Name</div><div>Phone</div><div>Address, or what they do</div><div>Rent</div><div>Due day</div></div>
+    <div id="rows"></div>
+    <label class="agree" id="agree"><input type="checkbox" id="agreed"><span><b>Every tenant I ticked said yes to getting these texts.</b><br>
+      <span class="muted">The law needs this first. You can ask them: "We now use Landlord Line, a text line for repairs and rent. You'll get texts about repair visits and rent reminders. Message and data rates may apply. Reply STOP to stop. It's optional and doesn't affect your lease. Do you agree?"</span></span></label>
+    <div class="bar"><button id="add" type="button" disabled>Add</button><span class="muted" id="count"></span></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let rows = [], ticked = new Set();
+const post = async (url, body) => {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { ok: r.ok, ...(await r.json().catch(() => ({ error: "That didn't work. Is npm run live still running?" }))) };
+};
+const say = (text, bad) => { $("status").textContent = text; $("status").className = bad ? "bad" : ""; };
+
+async function people() {
+  const p = await fetch("/people").then((r) => r.json()).catch(() => null);
+  if (p) $("now").textContent = `On the line now: ${p.landlords.join(" and ")} (landlord), ${p.tenants.length} tenant${p.tenants.length === 1 ? "" : "s"}, ${p.repair.length} repair ${p.repair.length === 1 ? "person" : "people"}.`;
+}
+
+const base64 = (blob) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(",")[1] || ""); f.onerror = no; f.readAsDataURL(blob); });
+/** Photos are shrunk and turned into JPEG, which also handles iPhone photos in Safari. */
+async function pack(file) {
+  if (/^image\//.test(file.type) || /\.hei[cf]$/i.test(file.name)) {
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image(); img.src = url; await img.decode();
+      const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas"); c.width = img.naturalWidth * k; c.height = img.naturalHeight * k;
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      file = Object.assign(await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9)), { label: file.name });
+    } catch { /* sent as is; the line says if it can't read it */ }
+  }
+  return { name: file.label || file.name, type: file.type, data: await base64(file) };
+}
+
+async function read(files) {
+  const text = $("text").value.trim();
+  if (!files.length && !text) return say("Add a file or paste a list first.", true);
+  $("read").disabled = true; say("Reading... photos and PDFs can take a minute.");
+  try {
+    const r = await post("/read", { files: await Promise.all([...files].map(pack)), text });
+    if (r.error) return say(r.error, true);
+    const from = rows.length;
+    rows = rows.concat(r.rows);
+    // Tenants start unticked: each needs to have agreed. Repair people are ready to go.
+    r.rows.forEach((row, i) => { if (!row.problem && row.kind === "repair") ticked.add(from + i); });
+    $("text").value = "";
+    say([r.rows.length ? `Found ${r.rows.length} ${r.rows.length === 1 ? "person" : "people"}. Check them below.` : "No names and phone numbers found.", ...r.problems].join(" "), !r.rows.length || r.problems.length > 0);
+    await check();
+  } finally { $("read").disabled = false; $("files").value = ""; }
+}
+
+/** Asks the line what's wrong with the ticked rows and the rest, keeping what was typed. */
+async function check() {
+  const order = [...rows.keys()].sort((a, b) => ticked.has(b) - ticked.has(a) || a - b);
+  const r = await post("/check", { rows: order.map((i) => rows[i]) });
+  if (r.rows) order.forEach((i, k) => { rows[i] = { ...rows[i], ...r.rows[k], problem: r.rows[k].problem, note: r.rows[k].note }; if (rows[i].problem) ticked.delete(i); });
+  draw();
+}
+
+function field(i, key, label, cls, attrs = {}) {
+  const l = document.createElement("label"); l.className = cls;
+  const s = document.createElement("span"); s.textContent = label;
+  const el = Object.assign(document.createElement("input"), { value: rows[i][key] ?? "", ...attrs }); el.setAttribute("aria-label", label);
+  el.onchange = () => { rows[i][key] = el.value.trim() || null; void check(); };
+  l.append(s, el); return l;
+}
+function draw() {
+  $("review").hidden = !rows.length;
+  $("rows").replaceChildren(...rows.map((r, i) => {
+    const d = document.createElement("div"); d.className = "row";
+    const t = Object.assign(document.createElement("input"), { type: "checkbox", checked: ticked.has(i), disabled: !!r.problem }); t.setAttribute("aria-label", `Add ${r.name || "this person"}`);
+    t.onchange = () => { t.checked ? ticked.add(i) : ticked.delete(i); foot(); };
+    const who = document.createElement("select"); who.setAttribute("aria-label", "Who they are");
+    who.append(...[["", "Choose..."], ["tenant", "Tenant"], ["repair", "Repair"]].map(([v, n]) => new Option(n, v, false, (r.kind || "") === v)));
+    who.onchange = () => { rows[i].kind = who.value || null; void check(); };
+    d.append(t, who, field(i, "name", "Name", "name"), field(i, "phone", "Phone", "phone", { inputMode: "tel" }));
+    if (r.kind === "repair") d.append(field(i, "trade", "What they do", "wide", { placeholder: "plumber" }), field(i, "town", "Town (blank for all)", "rent", { placeholder: "all" }));
+    else d.append(field(i, "address", "Address with town", "wide", { placeholder: "12 Oak St, Naugatuck, Unit 1" }), field(i, "rent", "Rent", "rent", { inputMode: "decimal" }), field(i, "rentDue", "Due day", "due", { inputMode: "numeric" }));
+    if (r.problem || r.note) { const p = document.createElement("div"); p.className = `say ${r.problem ? "bad" : "note"}`; p.textContent = r.problem ? `Can't add yet: ${r.problem}` : `Note: ${r.note}`; d.append(p); }
+    return d;
+  }));
+  foot();
+}
+function foot() {
+  const tenants = [...ticked].some((i) => rows[i].kind === "tenant");
+  $("agree").hidden = !tenants; $("agree").style.display = tenants ? "" : "none";
+  $("add").disabled = !ticked.size || (tenants && !$("agreed").checked);
+  $("add").textContent = ticked.size ? `Add ${ticked.size} ${ticked.size === 1 ? "person" : "people"}` : "Add";
+  const bad = rows.filter((r) => r.problem).length;
+  $("count").textContent = bad ? `${bad} ${bad === 1 ? "needs" : "need"} fixing before being added.` : "";
+}
+async function add() {
+  $("add").disabled = true;
+  const picked = [...ticked].sort((a, b) => a - b);
+  const r = await post("/add", { rows: picked.map((i) => rows[i]), agreed: $("agreed").checked });
+  if (!r.ok) { say(r.error, true); await check(); return; }
+  rows = rows.filter((_, i) => !ticked.has(i)); ticked = new Set(); $("agreed").checked = false;
+  await check(); await people();
+  say(`Added ${r.added}. ${r.later ? "New tenants get their first text at 8am." : "New tenants are getting their first text now."}`);
+}
+$("files").onchange = (e) => void read(e.target.files);
+$("read").onclick = () => void read([]);
+$("add").onclick = () => void add();
+$("agreed").onchange = foot;
+$("all").onclick = () => { rows.forEach((r, i) => { if (!r.problem) ticked.add(i); }); draw(); };
+$("none").onclick = () => { ticked = new Set(); draw(); };
+addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); void read(e.dataTransfer.files); });
+void people();
+</script>
+</body>
+</html>

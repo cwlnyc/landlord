@@ -4,6 +4,8 @@ import { intakeReply, safetyTip } from "./intake.js";
 import { MAX_STEPS, clip, isDanger, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
 import { isHazard, readResolved } from "./resolved.js";
+import { introduce, offerImport } from "./people.js";
+import { phonesIn } from "./phones.js";
 import { answerSetup, dropPending, listPeople, pendingFor, startAdd, startRemove } from "./setup.js";
 import { formatOffers, formatSlot, mentionsTime, offersTime, parseOffers, parseVisitTime, pickOffer } from "./parse-time.js";
 import { isQuietHour } from "./compliance.js";
@@ -119,6 +121,7 @@ const HELP = [
   "TENANTS = everyone on the line",
   "REMOVE MARIA = take a tenant or repair person off",
   "To add a repair person, share their contact card with this number.",
+  "To add several people at once, send their contact cards, a photo of your list, or type one per line.",
 ].join("\n");
 
 /** One incoming text. Returns the texts to send back out. */
@@ -789,7 +792,10 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   // An ADD or REMOVE asked "have they agreed?": a bare YES or NO answers it ("YES 3" is still a repair).
   if (pendingFor(state, landlord)) {
     const answer = YES_WORDS.includes(command) ? true : NO_WORDS.includes(command) ? false : null;
-    if (answer !== null && !/^\d/.test(rest[0] ?? "")) return answerSetup(state, landlord, answer, now)!;
+    // "YES 1 3" picks from an import's list; for anything else, "YES 3" is about repair 3.
+    const importing = pendingFor(state, landlord)!.kind === "import";
+    const pick = importing ? (text.match(/\d+/g) ?? []).map(Number) : [];
+    if (answer !== null && (importing || !/^\d/.test(rest[0] ?? ""))) return answerSetup(state, landlord, answer, now, pick)!;
     dropPending(state, landlord);
   }
   const closing = state.pendingClose?.[digits(landlord.phone)];
@@ -809,6 +815,9 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   if (state.pendingContact && !LANDLORD_COMMANDS.includes(command)) {
     const { name, phone } = state.pendingContact;
     delete state.pendingContact;
+    // "tenant, 12 Oak St, Naugatuck" or just an address: they live there.
+    const home = text.replace(/^(?:she'?s |he'?s |they'?re |it'?s )?(?:an? |my |the )?tenant\b[\s,:-]*(?:at |in )?/i, "");
+    if (home !== text || /^\d+\w*\s+[a-z]/i.test(text)) return startAdd(state, landlord, `${name} ${phone} ${home}`);
     const towns = state.units.map(townOf);
     const said = readContactName(text, towns);
     const trade = said.trade ?? text.split(/\s+/)[0]?.toLowerCase();
@@ -1012,7 +1021,7 @@ function saveContact(
   const finalTrade = trade ?? said.trade;
   if (!finalTrade) {
     state.pendingContact = { name: said.name, phone };
-    return reply(`Got ${said.name}'s number. What do they do, and where? (Like: plumber, Hamden)`);
+    return reply(`Got ${said.name}'s number. If they're a repair person, what do they do and where? (Like: plumber, Hamden) If they're a tenant, reply with their address. (Like: 12 Oak St, Naugatuck, Unit 1)`);
   }
   const label = tradeLabel(finalTrade) ?? finalTrade;
   const where = town ?? said.town ?? "all";
@@ -1155,7 +1164,7 @@ export function showFound(state: State, plan: FindPlan, found: Found[], sample =
   );
 }
 
-function codeFor(state: State, name: string): string {
+export function codeFor(state: State, name: string): string {
   const base = (name.match(/[A-Za-z0-9]+/)?.[0] ?? "PRO").toUpperCase();
   let code = base;
   for (let n = 2; state.vendors.some((v) => v.code === code); n++) code = `${base}${n}`;
@@ -1271,6 +1280,7 @@ export function tick(state: State, now: Date): Outbound[] {
     const quiet = now.getTime() - new Date(tr.lastAt).getTime();
     if (quiet >= (r.urgent ? 45 * MINUTE : 3 * HOUR)) out.push(...handOff(state, r, `${unitOf(state, r).tenant.name} stopped replying partway through`));
   }
+  out.push(...introduce(state, now));
   out.push(...tickRent(state, now));
   out.push(...tickUpkeep(state, now));
   return out;

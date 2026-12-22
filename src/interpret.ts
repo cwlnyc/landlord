@@ -3,6 +3,10 @@ import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance
 import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, saysResolved, searchFromTown, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
+import { offerImport } from "./people.js";
+import { phonesIn } from "./phones.js";
+import type { InFile } from "./read-files.js";
+import { readAll, readFile, readText } from "./read-files.js";
 import { languageFromWords, translateIn, translateOut } from "./translate.js";
 import type { Outbound, State } from "./types.js";
 
@@ -29,6 +33,8 @@ export async function receive(
   sendNow?: (out: Outbound[]) => Promise<void>,
   /** Photos or videos that came with the text (links), for a picture message. */
   media: string[] = [],
+  /** Downloads whatever was attached: only used when a landlord sends a photo or file of people to add. */
+  files?: () => Promise<InFile[]>,
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
   const keyword = handleKeyword(state, from, body, now, carrierReplies);
   const toSenderFirst = (keyword: Outbound[]) => {
@@ -57,9 +63,31 @@ export async function receive(
     if (sendNow) await sendNow(ready);
     else early.push(...ready);
   };
-  const result = await respond(state, from, heard.english, now, ai, now_, media);
+  const result = await respond(state, from, heard.english, now, ai, now_, media, files);
   const out = await translateOut(state, prepareOutbound(state, [...heard.notices, ...result.out], now), ai.translate, quoted);
   return { ...result, out: [...early, ...out] };
+}
+
+/** A landlord sending more than one person at once, in any form. Null when that isn't what this is. */
+async function peopleSent(state: State, from: string, text: string, ai: Ai, sendNow: (out: Outbound[]) => Promise<void>, files?: () => Promise<InFile[]>): Promise<Outbound[] | null> {
+  const reply = (body: string): Outbound[] => [{ to: from, body }];
+  const typed = (text.match(/BEGIN:VCARD/gi)?.length ?? 0) > 1 || (!/^\s*BEGIN:VCARD/i.test(text) && phonesIn(text).length > 1);
+  let sent: InFile[] = [];
+  try {
+    sent = files ? await files() : [];
+  } catch (error) {
+    console.error("couldn't download the attachment:", error);
+    return reply("I couldn't open that attachment. Try sending it again.");
+  }
+  if (!typed && !sent.length) return null;
+  const list = text.replace(/^\s*add\b[\s:]*(?:tenants?\b[\s:]*)?/i, "");
+  const read = [...(typed ? [readText(list)] : []), ...sent.map(readFile)];
+  if (read.some((r) => r.forAi && !("text" in r.forAi)) && ai.readPeople) await sendNow(reply("Reading that now. Give me a minute."));
+  const { people, problems } = await readAll(read, ai.readPeople);
+  // A photo with words and nobody in it: the words are the message.
+  if (!people.length && text && !typed) return null;
+  if (!people.length && problems.length) return reply(problems.join("\n"));
+  return offerImport(state, from, people);
 }
 
 /** Unclear whether they want no more texts at all: the AI reads it, and if it can't, they're taken at their word. */
@@ -81,9 +109,14 @@ async function respond(
   ai: Ai,
   sendNow: (out: Outbound[]) => Promise<void>,
   media: string[],
+  files?: () => Promise<InFile[]>,
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
   let text = body.trim();
   const isLandlord = state.landlords.some((l) => digits(l.phone) === digits(from));
+
+  // Contacts, a photo of a list, or several people typed out: read them all and ask once.
+  const people = isLandlord ? await peopleSent(state, from, text, ai, sendNow, files) : null;
+  if (people) return { out: people };
 
   // The line just asked this landlord "what kind of repair person?": a reply
   // that isn't a command is the answer, never read some other way.

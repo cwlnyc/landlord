@@ -10,6 +10,7 @@
  * texts?": the law needs that agreement first, and the answer is kept as the
  * consent record. Pure like the engine: state in, texts out, `now` passed in.
  */
+import { acceptImport } from "./people.js";
 import type { Outbound, Person, State, Unit } from "./types.js";
 
 const digits = (phone: string) => phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -19,6 +20,7 @@ const PHONE = /(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}\b/;
 export type PendingSetup =
   | { kind: "tenant"; name: string; phone: string; address: string; unitId?: string; replaces?: string }
   | { kind: "landlord"; name: string; phone: string }
+  | { kind: "import"; name: string; rows: import("./people.js").Row[] }
   | { kind: "remove-tenant"; unitId: string; name: string }
   | { kind: "remove-vendor"; code: string; name: string };
 
@@ -38,7 +40,7 @@ export function formatPhone(raw: string): string {
   return `+1 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
 }
 
-const tidyName = (s: string) =>
+export const tidyName = (s: string) =>
   s
     .trim()
     .replace(/[,:;-]+$/, "")
@@ -47,7 +49,7 @@ const tidyName = (s: string) =>
     .map((w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase())
     .join(" ");
 
-const sameAddress = (a: string, b: string) => {
+export const sameAddress = (a: string, b: string) => {
   const norm = (s: string) => s.toLowerCase().replace(/\b(apt|apartment|unit|#)\b\.?/g, "unit").replace(/[^a-z0-9]/g, "");
   return norm(a) === norm(b);
 };
@@ -65,7 +67,7 @@ export function readAdd(args: string): { landlord: boolean; name: string; phone:
   return { landlord, name: tidyName(before), phone: digits(m[0]).length === 10 ? formatPhone(m[0]) : null, address: after.trim() };
 }
 
-function whoHas(state: State, phone: string): string | null {
+export function whoHas(state: State, phone: string): string | null {
   const l = state.landlords.find((p) => same(p.phone, phone));
   if (l) return `${l.name} (a landlord)`;
   const u = state.units.find((x) => same(x.tenant.phone, phone));
@@ -75,7 +77,7 @@ function whoHas(state: State, phone: string): string | null {
   return null;
 }
 
-function newUnitId(state: State, address: string): string {
+export function newUnitId(state: State, address: string): string {
   const street = address.replace(/^\d+\s*/, "").split(/[\s,]+/)[0]?.toLowerCase().replace(/[^a-z]/g, "").slice(0, 4) || "unit";
   for (let n = state.units.length + 1; ; n++) {
     const id = `${street}-${n}`;
@@ -144,13 +146,15 @@ export function startRemove(state: State, landlord: Person, args: string): Outbo
 }
 
 /** The YES or NO to a pending ADD or REMOVE. Null when nothing is pending for this landlord. */
-export function answerSetup(state: State, landlord: Person, yes: boolean, now: Date): Outbound[] | null {
+export function answerSetup(state: State, landlord: Person, yes: boolean, now: Date, pick: number[] = []): Outbound[] | null {
   const key = digits(landlord.phone);
   const p = state.pendingSetup?.[key];
   if (!p) return null;
   delete state.pendingSetup![key];
   const reply = (body: string): Outbound[] => [{ to: landlord.phone, body }];
   if (!yes) return reply(p.kind.startsWith("remove") ? `OK, kept ${p.name}.` : `OK, didn't add ${p.name}.`);
+
+  if (p.kind === "import") return acceptImport(state, landlord, p.rows, pick, now);
 
   const others = (body: string): Outbound[] =>
     state.landlords.filter((l) => !same(l.phone, landlord.phone)).map((l) => ({ to: l.phone, body }));

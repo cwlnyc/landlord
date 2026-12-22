@@ -241,6 +241,23 @@ npm run demo:publish   # puts it on Cloudflare Pages (needs npx --yes wrangler l
 If the name is taken, `DEMO_PROJECT=another-name npm run demo:publish`.
 Publish again after changing the bot, so the demo shows the latest version.
 
+## Adding everyone at once
+
+Two ways, same rules. Nobody is added until the landlord has seen the list
+and said the tenants agreed to get texts.
+
+- **By text:** a landlord sends contact cards, a photo of a list or lease, or
+  types one person per line. The line lists who it read; `YES` adds everyone,
+  `YES 1 3` only those.
+- **On this computer:** while `npm run live` is running, open
+  http://localhost:4302. Drop in contacts (.vcf), a spreadsheet (Excel or
+  CSV), a PDF, a Word file or photos, or paste a list. Fix anything marked,
+  tick who to add. It answers only on this computer, never through the tunnel.
+
+Contact cards and spreadsheets with a header row are read without the AI.
+Photos, PDFs and loose notes need it (a few cents each). New tenants get
+their first text right away, or at 8am if it's night.
+
 ## Going live: a real phone number
 
 `npm run live` is the real repair line: the same engine, with texts coming

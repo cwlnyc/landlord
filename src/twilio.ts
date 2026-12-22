@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { InFile } from "./read-files.js";
 
 /**
  * The few pieces of Twilio the repair line needs, with no SDK: check that
@@ -53,24 +54,40 @@ export function isFromTwilio(
 export async function readInbound(
   cfg: TwilioConfig,
   params: Record<string, string>,
-): Promise<{ from: string; text: string; media: string[] }> {
+): Promise<{ from: string; text: string; media: string[]; files: () => Promise<InFile[]> }> {
   const from = params.From ?? "";
   let text = params.Body ?? "";
   const count = Number(params.NumMedia ?? 0);
   const media: string[] = [];
+  const cards: string[] = [];
+  const attached: { type: string; url: string }[] = [];
   for (let i = 0; i < count; i++) {
     const type = params[`MediaContentType${i}`] ?? "";
     const url = params[`MediaUrl${i}`];
     if (!url) continue;
     if (/vcard|x-vcard|text\/directory/i.test(type)) {
       const res = await fetch(url, { headers: { authorization: basic(cfg) } });
-      if (res.ok) text = await res.text();
-    } else if (/^(image|video)\//i.test(type)) {
+      if (res.ok) cards.push(await res.text());
+      continue;
+    }
+    if (!/^(video|audio)\//i.test(type)) attached.push({ type, url });
+    if (/^(image|video)\//i.test(type)) {
       // A tenant's photo of the problem: passed on to the repair person as is.
       media.push(url);
     }
   }
-  return { from, text, media };
+  // Several contacts shared at once come as several cards; all of them count.
+  if (cards.length) text = cards.join("\n");
+  /** Downloads what was attached, for a landlord sending a photo or file of who to add. Only called for landlords. */
+  const files = async () => {
+    const got: InFile[] = [];
+    for (const a of attached) {
+      const res = await fetch(a.url, { headers: { authorization: basic(cfg) } });
+      if (res.ok) got.push({ type: a.type, data: Buffer.from(await res.arrayBuffer()) });
+    }
+    return got;
+  };
+  return { from, text, media, files };
 }
 
 function basic(cfg: TwilioConfig): string {
