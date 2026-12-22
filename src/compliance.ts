@@ -19,6 +19,34 @@ import type { Outbound, State } from "./types.js";
  */
 
 export const OPT_OUT = /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout|opt out)$/i;
+/**
+ * Asking to stop in ordinary words. The FCC lets people opt out any
+ * reasonable way, not just with STOP. "yes": plainly that. "maybe": mentions
+ * stopping texts but could mean less ("don't text me before 9"), so the AI
+ * reads it; with no AI it counts as a yes, since texting on is the worse mistake.
+ */
+export function asksToStop(text: string): "yes" | "maybe" | "no" {
+  const t = text.toLowerCase().replace(/[’`]/g, "'").trim();
+  if (/^(?:(?:please|pls|plz|just|ok|okay|no|hey|hi|sorry|yo)[\s,.!]+)*stop(?:[\s,.!]+(?:it|this|now|please|pls|plz|already|thanks|thank you))*[\s.!]*$/.test(t)) return "yes";
+  const ACT = "(?:text|messag|contact|spam|bother|writ)(?:e|es|ing|ting|ming)?";
+  const END = "(?:\\s+(?:any ?more|again|ever|please|pls|thanks|thank you|from now on|at all|now|already))*\\s*(?:[.!,;\\n]|$)";
+  const TO_ME = "(?:\\s+(?:me|us|this (?:number|phone)|my (?:number|phone|cell)))";
+  const plain = [
+    `\\b(?:stop|quit)\\s+${ACT}${TO_ME}${END}`,
+    `\\b(?:stop|quit)\\s+(?:sending|with)\\s+(?:me\\s+)?(?:all\\s+)?(?:these|the|this|your|any|more)?\\s*(?:texts?|messages?|msgs?)${END}`,
+    `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?${ACT}${TO_ME}${END}`,
+    `\\b(?:don't|dont|do not)\\s+want\\s+(?:to (?:get|receive) )?(?:any\\s+)?(?:more\\s+)?(?:these |your |the )?(?:texts?|messages?)(?: from (?:you|this))?${END}`,
+    `\\bno more\\s+(?:texts?|messages?)${END}`,
+    `\\b(?:take|remove|delete)\\s+(?:me|my (?:number|phone))(?:\\s+(?:off|from|out))?(?:\\s+(?:of\\s+)?(?:this|the|your|these)?\\s*(?:(?:texting|text|message|contact|phone)\\s+)?(?:list|texts?|messages?|number|system|line|thing|this))?${END}`,
+    `\\b(?:unsubscribe|opt)\\s+me(?:\\s+out)?\\b`,
+    `\\b(?:i (?:want|would like|'d like) to|how do i|let me) (?:unsubscribe|opt out)\\b`,
+    `\\bleave me alone\\b`,
+    `\\blose my number\\b`,
+  ];
+  if (plain.some((p) => new RegExp(p).test(t))) return "yes";
+  return new RegExp(`\\b(?:stop|quit|don't|dont|do not|no more|never|enough)\\b[^.!?]{0,30}\\b(?:${ACT}|texts|messages)\\b`).test(t) && /\b(?:me|us|my|texts|messages|texting|messaging)\b/.test(t) ? "maybe" : "no";
+}
+
 export const OPT_IN = /^(start|unstop|yes start)$/i;
 export const HELP_WORDS = /^(help|info)$/i;
 
@@ -87,6 +115,31 @@ export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbo
   return ready;
 }
 
+/** Takes someone off the line. `sayIt`: whether the one confirmation the rules allow is ours to send (Twilio sends it for STOP itself). */
+export function optOut(state: State, from: string, said: string, now: Date, sayIt: boolean): Outbound[] {
+  const d = digits(from);
+  const who = whoIs(state, from);
+  const word = OPT_OUT.test(said.trim());
+  const quote = said.trim().slice(0, 200);
+  state.optedOut = [...new Set([...(state.optedOut ?? []), d])];
+  state.consent = { ...state.consent, [d]: { at: now.toISOString(), how: word ? `opted out by texting ${quote.toUpperCase()}` : `opted out in their own words: "${quote}"` } };
+  const out: Outbound[] = [];
+  if (sayIt) {
+    out.push({
+      to: from,
+      body: word
+        ? "You have successfully been unsubscribed. You will not receive any more messages from this number. Reply START to resubscribe."
+        : `${BRAND}: OK, you're unsubscribed and won't get any more texts from this number. For repairs, reach your landlord directly. Reply START to come back.`,
+    });
+  }
+  if (who && who.role !== "landlord") {
+    const told = word ? `texted ${quote.toUpperCase()}` : `asked to stop getting texts ("${quote}")`;
+    const body = `${who.name} (${who.role}) ${told}: the line won't text them anymore. Reach them directly; they can text START to come back.`;
+    out.push(...state.landlords.filter((l) => digits(l.phone) !== d && !isOptedOut(state, l.phone)).map((l) => ({ to: l.phone, body })));
+  }
+  return out;
+}
+
 /**
  * STOP / START / HELP from anyone. Returns null for any other text.
  * `carrierReplies`: on the live line Twilio itself answers these words, so
@@ -105,17 +158,7 @@ export function handleKeyword(
   const toLandlords = (body: string) =>
     state.landlords.filter((l) => digits(l.phone) !== d && !isOptedOut(state, l.phone)).map((l) => ({ to: l.phone, body }));
 
-  if (OPT_OUT.test(word)) {
-    state.optedOut = [...new Set([...(state.optedOut ?? []), d])];
-    state.consent = { ...state.consent, [d]: { at: now.toISOString(), how: `opted out by texting ${word.toUpperCase()}` } };
-    const out: Outbound[] = carrierReplies
-      ? []
-      : [{ to: from, body: "You have successfully been unsubscribed. You will not receive any more messages from this number. Reply START to resubscribe." }];
-    if (who && who.role !== "landlord") {
-      out.push(...toLandlords(`${who.name} (${who.role}) texted ${word.toUpperCase()}: the line won't text them anymore. Reach them directly; they can text START to come back.`));
-    }
-    return out;
-  }
+  if (OPT_OUT.test(word)) return optOut(state, from, word, now, !carrierReplies);
   if (OPT_IN.test(word)) {
     state.optedOut = (state.optedOut ?? []).filter((p) => p !== d);
     state.consent = { ...state.consent, [d]: { at: now.toISOString(), how: `opted back in by texting ${word.toUpperCase()}` } };

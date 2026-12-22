@@ -1,5 +1,5 @@
 import type { Ai } from "./ai.js";
-import { handleKeyword, prepareOutbound } from "./compliance.js";
+import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
 import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, saysResolved, searchFromTown, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
@@ -31,7 +31,7 @@ export async function receive(
   media: string[] = [],
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
   const keyword = handleKeyword(state, from, body, now, carrierReplies);
-  if (keyword) {
+  const toSenderFirst = (keyword: Outbound[]) => {
     // The STOP/START confirmation always reaches the sender, with no welcome
     // in front (and counts as their welcome). Notices to others follow the rules.
     const d = digits(from);
@@ -39,9 +39,15 @@ export async function receive(
     const toSender = keyword.filter((o) => digits(o.to) === d);
     const others = keyword.filter((o) => digits(o.to) !== d);
     return { out: [...toSender, ...prepareOutbound(state, others, now)] };
-  }
+  };
+  if (keyword) return toSenderFirst(keyword);
   // In English for the engine; each reply goes back out in its reader's language.
   const heard = await translateIn(state, from, body, ai.translate);
+  // "Please stop texting me" counts as STOP, in any language the line reads.
+  const stop = asksToStop(heard.english);
+  if (stop === "yes" || (stop === "maybe" && (await reallyStop(heard.english, ai)))) {
+    return toSenderFirst(optOut(state, from, heard.english, now, true));
+  }
   const quoted = heard.original
     ? { english: heard.english.trim(), original: heard.original.trim(), language: heard.language!, who: nameOf(state, from) }
     : undefined;
@@ -54,6 +60,17 @@ export async function receive(
   const result = await respond(state, from, heard.english, now, ai, now_, media);
   const out = await translateOut(state, prepareOutbound(state, [...heard.notices, ...result.out], now), ai.translate, quoted);
   return { ...result, out: [...early, ...out] };
+}
+
+/** Unclear whether they want no more texts at all: the AI reads it, and if it can't, they're taken at their word. */
+async function reallyStop(text: string, ai: Ai): Promise<boolean> {
+  if (!ai.stops) return true;
+  try {
+    return await ai.stops(text);
+  } catch (error) {
+    console.error("stops failed:", error);
+    return true;
+  }
 }
 
 async function respond(
