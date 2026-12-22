@@ -1,12 +1,13 @@
 import type { Ai } from "./ai.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, saysResolved, searchFromTown, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, saysResolved, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
 import { offerImport } from "./people.js";
 import { phonesIn } from "./phones.js";
 import type { InFile } from "./read-files.js";
 import { readAll, readFile, readText } from "./read-files.js";
+import { asksSomething, isPlainCommand, landlordContext, remember, safeReply, tenantContext } from "./talk.js";
 import { languageFromWords, translateIn, translateOut } from "./translate.js";
 import type { Outbound, State } from "./types.js";
 
@@ -121,7 +122,7 @@ async function respond(
   // The line just asked this landlord "what kind of repair person?": a reply
   // that isn't a command is the answer, never read some other way.
   const pending = state.pendingFind?.[digits(from)];
-  if (pending !== undefined) {
+  if (pending !== undefined && !(ai.talk && asksSomething(text))) {
     const { [digits(from)]: _, ...rest } = state.pendingFind!;
     state.pendingFind = rest;
     const word = (text.split(/\s+/)[0] ?? "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -173,7 +174,49 @@ async function respond(
     }
   }
 
-  const help = resolved || search || booking || !text ? null : needsHelp(state, from, text, now);
+  // Anything that isn't plainly a command: the AI picks the one they mean, or just answers.
+  if (isLandlord && ai.talk && text && !search && !booking && !isPlainCommand(text) && (!state.pendingContact || asksSomething(text))) {
+    const context = landlordContext(state, from);
+    try {
+      const said = await ai.talk({ role: "landlord", context, text, now });
+      const command = said.command?.trim();
+      if (command && usableReply("landlord", command, now)) {
+        remember(state, from, text, `(did: ${command})`);
+        text = command;
+        understoodAs = command;
+      } else {
+        const reply = safeReply(said.reply, context);
+        if (reply) {
+          remember(state, from, text, reply);
+          return { out: [{ to: from, body: reply }] };
+        }
+      }
+    } catch (error) {
+      console.error("talk failed:", error); // the fixed reader still gets it
+    }
+  }
+  // A tenant asking something ("when is he coming?") isn't reporting a repair.
+  if (!isLandlord && ai.tenantTalk && !resolved && tenantAsks(state, from, text, now)) {
+    const context = tenantContext(state, from);
+    try {
+      const said = await ai.tenantTalk({ role: "tenant", context, text, now });
+      const reply = safeReply(said.reply, context);
+      const unit = state.units.find((u) => digits(u.tenant.phone) === digits(from))!;
+      if (said.kind === "answer" && reply) {
+        remember(state, from, text, reply);
+        return { out: [{ to: from, body: reply }] };
+      }
+      if (said.kind === "pass") {
+        const body = "That's one for your landlord. I've passed it on, and they'll get back to you.";
+        remember(state, from, text, body);
+        return { out: [{ to: from, body }, ...state.landlords.map((l) => ({ to: l.phone, body: `${unit.tenant.name} (${unit.address}) asks: "${text}"\nI can't answer that one. Text or call them back at ${unit.tenant.phone}.` }))] };
+      }
+    } catch (error) {
+      console.error("tenantTalk failed:", error);
+    }
+  }
+
+  const help = understoodAs || resolved || search || booking || !text ? null : needsHelp(state, from, text, now);
   if (help && ai.understand) {
     try {
       const command = await ai.understand({ ...help, text, now, valid: (c) => usableReply(help.role, c, now), same: (a, b) => sameReply(help.role, a, b, now) });

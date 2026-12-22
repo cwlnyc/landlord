@@ -5,8 +5,8 @@ import { MAX_STEPS, clip, isDanger, topicById, topicFor, type TroubleshootResult
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
 import { isHazard, readResolved } from "./resolved.js";
 import { introduce, offerImport } from "./people.js";
-import { phonesIn } from "./phones.js";
-import { answerSetup, dropPending, listPeople, pendingFor, startAdd, startRemove } from "./setup.js";
+import { asksSomething } from "./talk.js";
+import { answerSetup, dropPending, listPeople, pendingFor, readAdd, startAdd, startRemove } from "./setup.js";
 import { formatOffers, formatSlot, mentionsTime, offersTime, parseOffers, parseVisitTime, pickOffer } from "./parse-time.js";
 import { isQuietHour } from "./compliance.js";
 import { isRentText, landlordPaid, rentStatus, setRent, tenantRentText, tickRent } from "./rent.js";
@@ -104,7 +104,7 @@ function unitFrom(state: State, from: string): Unit | undefined {
 }
 
 const HELP = [
-  "Commands:",
+  "Just text me in your own words, or ask me how to do something. These also work:",
   "YES = send the person I suggested (YES 3 for repair #3)",
   "SEND JOHN = ask John to fix the newest repair (SEND JOHN 3 for repair #3)",
   "FIND HVAC = search for HVAC near the rental, for you to call",
@@ -120,7 +120,7 @@ const HELP = [
   "ADD MARIA 203-555-0201 12 Oak St, Unit 1 = add a tenant (ADD LANDLORD DAD 203-555-0102 for another landlord)",
   "TENANTS = everyone on the line",
   "REMOVE MARIA = take a tenant or repair person off",
-  "To add a repair person, share their contact card with this number.",
+  "To add a repair person, share their contact with this number, or text: ADD JOHN PLUMBER 203-555-0302",
   "To add several people at once, send their contact cards, a photo of your list, or type one per line.",
 ].join("\n");
 
@@ -170,22 +170,7 @@ function needsHelpWithout(state: State, from: string, body: string, now: Date): 
   if (landlordOf(state, from)) {
     const word = (text.split(/\s+/)[0] ?? "").toUpperCase().replace(/[^A-Z]/g, "");
     if (LANDLORD_COMMANDS.includes(word) || readContactCard(text) || state.pendingContact || state.pendingFind?.[digits(from)]) return null;
-    const open = state.repairs.filter((r) => OPEN.includes(r.status));
-    const found = state.lastFound !== undefined ? state.found?.[state.lastFound] : undefined;
-    return {
-      role: "landlord",
-      context: [
-        "Open repairs:",
-        ...(open.length ? open.map((r) => describe(state, r)) : ["(none)"]),
-        `Repair people the bot can text, by code: ${vendorList(state) || "(none)"}`,
-        found
-          ? `Latest search results (for repair #${state.lastFound}):\n${found.map((f, i) => `${i + 1}. ${f.name}`).join("\n")}`
-          : "No search results yet.",
-        ...(pendingFor(state, landlordOf(state, from)!)
-          ? [`The line just asked them to confirm adding or removing ${pendingFor(state, landlordOf(state, from)!)!.name}; a yes or no answers that (YES or NO).`]
-          : []),
-      ].join("\n"),
-    };
+    return { role: "landlord", context: landlordFacts(state, from) };
   }
 
   const vendor = vendorFrom(state, from);
@@ -223,6 +208,42 @@ function needsHelpWithout(state: State, from: string, body: string, now: Date): 
   return null;
 }
 
+/** What the AI needs to know to read or answer a landlord. */
+export function landlordFacts(state: State, from: string): string {
+  const landlord = landlordOf(state, from)!;
+  const found = state.lastFound !== undefined ? state.found?.[state.lastFound] : undefined;
+  const setup = pendingFor(state, landlord);
+  return [
+    `This landlord is ${landlord.name}.`,
+    "Open repairs:",
+    describeRepairs(state),
+    `Repair people the bot can text, by code: ${vendorList(state) || "(none)"}`,
+    `Tenants: ${state.units.map((u) => `${u.tenant.name} (${u.address}${u.rent ? `, rent $${u.rent} due day ${u.rentDue ?? 1}` : ""})`).join("; ") || "(none)"}`,
+    found ? `Latest search results (for repair #${state.lastFound}):\n${found.map((f, i) => `${i + 1}. ${f.name}`).join("\n")}` : "No search results yet.",
+    ...(setup ? [`The line just asked them to confirm adding or removing ${setup.name}; a yes or no answers that (YES or NO).`] : []),
+    ...(state.pendingClose?.[digits(from)] !== undefined ? [`The line just asked whether to close repair #${state.pendingClose[digits(from)]}; a yes or no answers that (YES or NO).`] : []),
+  ].join("\n");
+}
+
+/** Every open repair in words, for the landlord. */
+export function describeRepairs(state: State): string {
+  return state.repairs.filter((r) => OPEN.includes(r.status)).map((r) => describe(state, r)).join("\n") || "(none)";
+}
+
+/** One home's open repairs, as its tenant may hear them. */
+export function describeForTenant(state: State, unit: Unit): string {
+  const lines = state.repairs.filter((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep).map((r) => {
+    const who = vendorOf(state, r)?.name.split(" ")[0] ?? "a repair person";
+    const where =
+      r.status === "new" ? "the landlord has been told; nobody is booked yet"
+      : r.status === "asking-vendor" ? `${who} was asked for a time; no answer yet`
+      : r.status === "asking-tenant" ? `${who} offered ${r.offers?.length ? formatOffers(r.offers) : formatSlot(r.slot!)}; waiting for this tenant to say if that works`
+      : `confirmed: ${who} is coming ${formatSlot(r.slot!)}`;
+    return `"${r.text}": ${where}`;
+  });
+  return lines.join("\n") || "(none)";
+}
+
 /**
  * Whether an AI's rewrite of a text is one the line can act on: a real
  * landlord command, a time it can read or a NO from a repair person, a 1 or 2
@@ -232,7 +253,7 @@ export function usableReply(role: Role, command: string, now: Date): boolean {
   const text = command.trim();
   if (role === "landlord") {
     const word = (text.split(/\s+/)[0] ?? "").toUpperCase().replace(/[^A-Z]/g, "");
-    return LANDLORD_COMMANDS.includes(word);
+    return LANDLORD_COMMANDS.includes(word) || !!readsUrgency(text);
   }
   if (role === "vendor") return isRefusal(text) || parseOffers(text.replace(/^#\d+\s+/, ""), now).length > 0;
   return /^([123]|no)$/i.test(text);
@@ -378,6 +399,16 @@ export function saysResolved(state: State, from: string, body: string, now: Date
   const waiting = repair.status === "asking-tenant";
   if (waiting && (isYes(text) || isNo(text) || (repair.offers?.length && pickOffer(repair.offers, text, now) !== null))) return false;
   return "ask";
+}
+
+/** Whether a tenant's text is a question to answer, not a reply the line is waiting for, a danger, or about rent. */
+export function tenantAsks(state: State, from: string, body: string, now: Date): boolean {
+  const unit = unitFrom(state, from);
+  const text = body.trim();
+  if (!unit || landlordOf(state, from) || vendorFrom(state, from) || !asksSomething(text)) return false;
+  if (isDanger(text) || isHazard(text) || isRentText(text) || questionFor(state, unit) || troubleshooting(state, unit)) return false;
+  const waiting = state.repairs.find((r) => r.unitId === unit.id && r.status === "asking-tenant");
+  return !waiting || !(isYes(text) || isNo(text) || (waiting.offers?.length && pickOffer(waiting.offers, text, now) !== null));
 }
 
 /** Passed to the landlord, who decides whether to close it. A tenant's word alone never does. */
@@ -780,6 +811,12 @@ function sendTo(state: State, vendor: Vendor, repair: Repair): Outbound[] {
   ];
 }
 
+/** "it can wait", "#3 isn't urgent", "asap". */
+export const readsUrgency = (text: string) =>
+  text.match(
+    /^(?:#?(\d+)\s+)?(?:it|that|this|#?\d+)?\s*(?:can wait|isn'?t urgent|is not urgent|not urgent|no rush)|^(?:#?(\d+)\s+)?(?:it'?s |that'?s |this is |#?\d+ is )?(urgent|an emergency|asap|emergency)\b/i,
+  );
+
 function fromLandlord(state: State, landlord: Person, text: string, now: Date): Outbound[] {
   const reply = (body: string): Outbound[] => [{ to: landlord.phone, body }];
   const [word = "", ...rest] = text.split(/\s+/);
@@ -808,6 +845,13 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
       return toLandlords(state, `OK, keeping ${placeOf(state, repair)} open.${repair.status === "new" ? ` ${suggest(state, repair)}` : ""}`);
     }
   }
+  if (command === "ADD") {
+    // "add John the plumber 203-555-0302": a trade and no street means a repair person.
+    const who = readAdd(rest.join(" "));
+    if (who.phone && !who.landlord && !/\d/.test(who.address) && tradeLabel(`${who.name} ${who.address}`)) {
+      return saveContact(state, landlord, `${who.name} ${who.address}`.replace(/[,;]/g, " ").replace(/\b(?:an?|as|my|is|new|repairman|repair ?(?:person|guy)?)\b/gi, " ").replace(/\s+/g, " ").trim(), who.phone);
+    }
+  }
   if (command === "ADD") return startAdd(state, landlord, rest.join(" "));
   if (command === "REMOVE") return startRemove(state, landlord, rest.join(" "));
   if (command === "TENANTS") return reply(listPeople(state));
@@ -825,9 +869,7 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   }
 
   // "it can wait", "no rush", "#3 isn't urgent" / "it's urgent", "asap".
-  const urgency = text.match(
-    /^(?:#?(\d+)\s+)?(?:it|that|this|#?\d+)?\s*(?:can wait|isn'?t urgent|is not urgent|not urgent|no rush)|^(?:#?(\d+)\s+)?(?:it'?s |that'?s |this is |#?\d+ is )?(urgent|an emergency|asap|emergency)\b/i,
-  );
+  const urgency = readsUrgency(text);
   if (urgency) {
     const wait = !urgency[3];
     const id = idArg(urgency[1] ?? urgency[2] ?? text.match(/#?(\d+)/)?.[1]);
@@ -1231,7 +1273,7 @@ function describe(state: State, r: Repair): string {
   switch (r.status) {
     case "new":
       return r.suggested
-        ? `${where} - suggested ${state.vendors.find((v) => v.code === r.suggested)?.name}, waiting on your YES`
+        ? r.suggested === SUGGEST_SEARCH ? `${where} - waiting on your YES to search for someone` : `${where} - suggested ${state.vendors.find((v) => v.code === r.suggested)?.name}, waiting on your YES`
         : `${where} - nobody booked yet`;
     case "asking-vendor":
       return r.question ? `${where} - ${who} asked the tenant something, waiting on their answer` : `${where} - waiting on ${who}`;

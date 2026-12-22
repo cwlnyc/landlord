@@ -115,6 +115,8 @@ export type State = {
   lastFound?: number;
   /** The last text the line sent each number, so a short answer is read in context. */
   lastSent?: Record<string, string>;
+  /** The last few things said in conversation with someone, by number. */
+  chat?: Record<string, { who: "them" | "line"; text: string }[]>;
   /** Landlords the line just asked "what kind of repair person?", by number, with the repair. */
   pendingFind?: Record<string, number>;
   /** A tenant said a repair is over: landlord number -> the repair they were asked to close. */

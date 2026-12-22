@@ -26,6 +26,15 @@ Try it: as the tenant, text `heat not working`. As the landlord, `SEND HVAC`.
 As the repair person, `tomorrow 8am`. As the tenant, `1`. Then press
 **+1 day**.
 
+### Talking to it
+
+With the AI on, nobody has to know the commands. A landlord texts in their own
+words: the AI either picks the command they mean or answers them ("how do I add
+a plumber?" gets the steps). It never does anything itself, so an answer can't
+change what's on the line. What it knows about how things work is `GUIDE` in
+`src/talk.ts`. Tenants can ask about their own repairs, and questions only the
+landlord can answer are passed on. About a cent a text; plain commands skip it.
+
 ### Commands
 
 | Who | Texts | Does |
