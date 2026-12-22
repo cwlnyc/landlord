@@ -1,6 +1,7 @@
 import type { Ai } from "./ai.js";
 import { landlordAnswered } from "./alerts.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
+import { townCommand, townWords } from "./town.js";
 import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, plainlyUrgent, toSort, searchFromTown, searchFromYes, alreadySearching, townForHome, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { safetyTip } from "./intake.js";
 import { tradeForProblem } from "./match.js";
@@ -170,6 +171,10 @@ async function respond(
     if (plain) text = plain;
   }
 
+  // "wrong town", "undo that", "4 Trails End is in Hamden, CT".
+  const aboutTown = isLandlord ? townWords(state, text) : null;
+  if (aboutTown) text = aboutTown;
+
   // After a search list or a call-back, "1 tomorrow 8am" is a booking.
   const booking = bookingFromReply(state, from, text, now);
   if (state.pendingBook?.[digits(from)]) {
@@ -209,7 +214,7 @@ async function respond(
     return { out: [{ to: from, body: `${safetyTip(text) ?? "Get everyone somewhere safe, and call 911 if anyone could be hurt."} If this is about a tenant, call them right now and tell them the same.`, level: "emergency" }] };
   }
 
-  const placed = isLandlord ? townForHome(state, from, text) : null;
+  const placed = isLandlord ? townForHome(state, from, text, now) : null;
   if (placed) return { out: [{ to: from, body: placed }] };
 
   // Anything that isn't plainly a command: the AI picks the one they mean, or just answers.
@@ -269,19 +274,27 @@ async function respond(
     }
   }
 
+  const town = isLandlord ? townCommand(state, from, text, now) : null;
+  if (town && "reply" in town) return { out: [{ to: from, body: town.reply }], understoodAs };
+  if (town) text = town.find;
+  // They've done something else since: "undo" would mean that, not an old town.
+  else if (isLandlord && /^(?:done|drop|cancel|booked|paid|rent|add|remove|send)\b/i.test(text)) delete state.townChange;
+
   if (isLandlord && /^find\b/i.test(text)) {
     const plan = planFind(state, text, from, now);
     if ("reply" in plan) return { out: [{ to: from, body: plan.reply }], understoodAs };
     const going = alreadySearching(state, plan.repairId, now);
     if (going) return { out: [{ to: from, body: going }], understoodAs };
     // A web search takes a while; say so at once, or it looks broken.
-    await sendNow([{ to: from, body: `Looking for ${plan.trade} near ${plan.town} for ${placeOf(state, plan.repairId)} now. This takes a minute or two.` }]);
-    const started = { repairId: plan.repairId, trade: plan.trade, town: plan.town, at: now.toISOString() };
+    await sendNow([{ to: from, body: `Looking for ${plan.trade} near ${plan.town} for ${placeOf(state, plan.repairId)} now. This takes a minute or two.${state.townChange?.at === now.toISOString() ? " (Wrong town? Text UNDO.)" : ""}` }]);
+    const started: NonNullable<State["searching"]> = { repairId: plan.repairId, trade: plan.trade, town: plan.town, at: now.toISOString() };
     state.searching = started;
     const run = async (): Promise<Outbound[]> => {
       try {
-        return showFound(state, plan, await ai.find(plan), !ai.live);
+        const found = await ai.find(plan);
+        return started.dropped ? [] : showFound(state, plan, found, !ai.live);
       } catch (error) {
+        if (started.dropped) return [];
         console.error("find failed:", error);
         return [{ to: from, body: `The search for ${plan.trade} didn't work just now. Text me "find ${plan.trade}" to try again.` }];
       } finally {

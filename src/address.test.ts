@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { placeOfAddress, readPlace } from "./address.js";
+import { isTown, placeOfAddress, readPlace } from "./address.js";
 import type { Ai } from "./ai.js";
 import { type FindPlan, handleText } from "./engine.js";
 import { receive } from "./interpret.js";
@@ -113,5 +113,84 @@ describe("a search never holds anything up", () => {
     handleText(s, "+1 203 555 0299", "toilet is clogged", NOON);
     await receive(s, MOM, "find plumber", NOON, ai);
     expect(plans[0]).toMatchObject({ town: "Hamden" });
+  });
+});
+
+describe("what counts as a town, and taking one back", () => {
+  it.each(["Hamden", "New Haven", "Long Beach", "Great Neck", "St. Louis", "Winston-Salem", "Coeur d'Alene", "King of Prussia", "Old Saybrook", "Truth or Consequences", "The Bronx", "Cañon City", "Wilton", "Good Hope"])("%s is", (t) => expect(isTown(t)).toBe(true));
+  it.each(["what's taking the search so long", "What’s taking this search so long", "this is taking forever", "bro hurry up", "thanks", "sounds good", "idk", "wrong town", "so long", "still waiting", "nice", "call me", "tell me", "its ok", "never mind"])("%s isn't", (t) => expect(readPlace(t).town).toBe(""));
+
+  const setUp = () => {
+    const s = noTown();
+    handleText(s, MARIA, "kitchen sink is leaking", NOON);
+    const { plans, ai } = finder();
+    const say = async (text: string) => to((await receive(s, MOM, text, NOON, ai)).out, MOM);
+    return { s, plans, say };
+  };
+
+  it("complaining about the wait keeps the town question open", async () => {
+    const { s, plans, say } = setUp();
+    await say("yes");
+    await say("this is taking forever");
+    expect(s.units[0]!.town).toBeUndefined();
+    await say("Hamden, CT");
+    expect(plans[0]).toMatchObject({ town: "Hamden" });
+  });
+  it("a bad town saved earlier is asked for again, and UNDO clears it", async () => {
+    const { s, plans, say } = setUp();
+    s.units[0]!.town = "what's taking the search so long";
+    expect((await say("find plumber")).at(-1)).toMatch(/^What town is/);
+    expect(plans).toHaveLength(0);
+    expect((await say("undo"))[0]).toMatch(/^Undone.*What town is 12 Oak St in\?/);
+    expect(s.units[0]!.town).toBeUndefined();
+  });
+  it.each(["undo", "Undo that.", "wrong town", "that's the wrong town"])("%s takes back the last one, asks, and searches the right one", async (words) => {
+    const { s, plans, say } = setUp();
+    await say("yes");
+    await say("Camden, CT");
+    expect((await say(words))[0]).toMatch(/^Undone.*What town.*plumber/);
+    expect(s.found?.[1]).toBeUndefined();
+    await say("Hamden, CT");
+    expect(plans.map((p) => p.town)).toEqual(["Camden", "Hamden"]);
+    expect(s.units[0]).toMatchObject({ town: "Hamden", state: "Connecticut" });
+  });
+  it.each(["wrong town, it's Hamden, CT", "town Hamden, CT", "12 Oak St is in Hamden, CT"])("%s fixes it in one text", async (words) => {
+    const { plans, say } = setUp();
+    await say("yes");
+    await say("Camden, NJ");
+    await say(words);
+    expect(plans.at(-1)).toMatchObject({ town: "Hamden", state: "Connecticut", trade: "plumber" });
+  });
+  it("goes back to the town before, if there was one", async () => {
+    const { s, plans, say } = setUp();
+    Object.assign(s.units[0]!, { town: "Hamden", state: "Connecticut" });
+    await say("find plumber in Boston, MA");
+    expect((await say("undo"))[0]).toMatch(/back to Hamden, Connecticut/);
+    expect(s.units[0]).toMatchObject({ town: "Hamden", state: "Connecticut" });
+    expect(plans).toHaveLength(1); // doesn't spend on a new search unasked
+    expect((await say("undo"))[0]).toMatch(/no town to undo/);
+  });
+  it("undo after closing a repair doesn't touch the town", async () => {
+    const { s, say } = setUp();
+    await say("find plumber in Hamden, CT");
+    await say("done 1");
+    expect((await say("undo"))[0]).toMatch(/no town to undo/);
+    expect(s.units[0]!.town).toBe("Hamden");
+  });
+  it("results of a search near the wrong town never arrive", async () => {
+    const { s } = setUp();
+    const finish: ((f: { name: string; phone: string }[]) => void)[] = [];
+    const jobs: (() => Promise<Outbound[]>)[] = [];
+    const ai: Ai = { understand: null, live: true, find: () => new Promise((r) => finish.push(r)) };
+    const go = (text: string) => receive(s, MOM, text, NOON, ai, true, undefined, [], undefined, (j) => jobs.push(j));
+    await go("find plumber in Camden, NJ");
+    const wrong = jobs[0]!();
+    await go("wrong town, it's Hamden, CT");
+    const right = jobs[1]!();
+    finish[0]!([{ name: "Camden Joe", phone: "203-555-0190" }]);
+    expect(await wrong).toEqual([]);
+    expect(s.searching?.town).toBe("Hamden");
+    finish[1]!([{ name: "Hamden Joe", phone: "203-555-0191" }]);
+    expect(to(await right, MOM)[0]).toMatch(/Hamden Joe/);
   });
 });

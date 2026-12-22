@@ -13,6 +13,17 @@ const STATES: Record<string, string> = Object.fromEntries(
 /** "Unit 1", "Apt 2B", "#3", "2nd floor", "basement", "2B": not a town. */
 const UNIT = /^(?:#|(?:unit|apt|apartment|suite|ste|floor|fl|room|rm|bldg|building)\b|\d|(?:first|second|third|fourth|top|upper|lower|front|rear|left|right|basement|attic|upstairs|downstairs|ground)\b)/i;
 
+/** Words no town is made of. Anything with one is someone talking: "this is taking so long", "idk", "wrong town". */
+const TALK = /\b(?:what|whats|how|hows|why|when|whens|where|wheres|who|whos|is|isnt|are|arent|was|do|does|doesnt|did|didnt|done|can|cant|could|will|wont|would|should|this|that|thats|these|those|it|its|im|ive|i|you|your|youre|my|me|we|they|he|she|him|her|so|too|not|no|yes|yeah|yep|nope|ok|okay|taking|takes|took|forever|search|searching|searches|looking|find|finding|hurry|slow|wait|waiting|still|already|yet|just|now|later|today|tonight|tomorrow|soon|please|pls|plz|thanks|thank|thx|ty|cool|awesome|perfect|hello|hey|hi|bro|dude|lol|lmao|wtf|tf|idk|dunno|know|dont|need|want|got|get|undo|wrong|right now|nvm|nevermind|never mind|sounds|call|calling|tell|text|send|help|fix|fixed|sorry|stupid|town|tenant|landlord|plumber|electrician)\b/i;
+/** Fine inside a name (Long Beach, Great Neck), but not one alone. */
+const ONLY = /^(?:long|great|good|nice|sure|fine|bad|hold|on|up|and|but|the|a|same|here|there|home|nothing|something|anything|really|very|\s)+$/i;
+
+/** Whether this could be a town's name at all. Strict, because the answer is saved and searched with. */
+export function isTown(text: string): boolean {
+  const t = text.trim();
+  return t.length <= 30 && t.split(/\s+/).length <= 4 && /^\p{L}[\p{L}.'’ -]+$/u.test(t) && !TALK.test(t.replace(/['’]/g, "")) && !ONLY.test(t);
+}
+
 /** "Brooklyn, NY 11201" / "Hamden CT" / "Naugatuck" -> the town, and the state if it's named. */
 export function readPlace(text: string): { town: string; state?: string } {
   let town = "";
@@ -28,7 +39,10 @@ export function readPlace(text: string): { town: string; state?: string } {
       state = Object.values(STATES).find((s) => s.toLowerCase() === part.toLowerCase());
       part = "";
     }
-    if (part && !town) town = part;
+    if (part && !town) {
+      if (!isTown(part)) return { town: "" };
+      town = part;
+    }
   }
   return { town, ...(state ? { state } : {}) };
 }

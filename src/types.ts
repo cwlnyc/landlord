@@ -140,7 +140,9 @@ export type State = {
   /** Asked "what town is it in?" before a search: landlord number -> what to search for once they answer. */
   pendingTown?: Record<string, { repairId: number; trade: string } | { unitId: string }>;
   /** The web search running right now, so nobody has to wonder. */
-  searching?: { repairId: number; trade: string; town: string; at: string };
+  searching?: { repairId: number; trade: string; town: string; at: string; /** The town was wrong: don't send the results. */ dropped?: boolean };
+  /** The last town saved for a home and what it was before, so UNDO can take it back. */
+  townChange?: { unitId: string; at: string; was?: { town: string; state?: string }; search?: { repairId: number; trade: string } };
   /** Landlords the line asked who they booked (after a search, or a call-back). */
   pendingBook?: Record<string, { repairId: number; code?: string }>;
   /** Landlords asked whether a tenant's rent came in, by number, with the unit. */

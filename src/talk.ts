@@ -32,6 +32,10 @@ export function isPlainCommand(text: string): boolean {
       return phonesIn(t).length > 0;
     case "SEND":
       return /^\S+ \S+(?: #?\d+)?(?: instead)?[.!]?$/i.test(t);
+    case "UNDO":
+      return rest.length === 0;
+    case "TOWN":
+      return rest.length > 0 && rest.length <= 10;
     case "CALLS":
       return rest.length <= 1;
     case "LIST": case "STATUS": case "TENANTS": case "HELP": case "DONE": case "DROP": case "CANCEL":
@@ -60,6 +64,7 @@ SEE WHO'S ON THE LINE: ask for the tenants list. REMOVE SOMEONE: remove and thei
 CHANGE SOMEONE'S NUMBER: remove them, then add them again with the new number. A repair person's contact can just be shared again under the new number, then remove the old one.
 WHEN A TENANT REPORTS A REPAIR: tenants just text the problem to this number. The line tells the landlord right away, then works on it with the tenant: simple safe checks for common things (heat, power, hot water, drains, toilets, appliances, smoke detectors), or a few questions for anything else. If it's fixed, the landlord hears that and nobody needs to come. If not, the landlord gets what was found, what it most likely is, and who to send, and the repair person gets those details too. After a yes it texts the repair person, gets a time, checks the tenant will be home, confirms with everyone, reminds them the day before, and asks afterwards if it got fixed.
 PICK SOMEONE ELSE: say who to send instead. FIND SOMEONE NEW: ask it to find a plumber (or any trade), with a town if needed, while a repair is open. It lists up to 3 to call; the line never texts them. After calling, say which one and when, like: booked 1 tomorrow 9am.
+FIX A WRONG TOWN: text undo to take back the last town the line saved (it also drops a search near it), or text the right one, like: town Hamden, CT. With several homes, add which: town Hamden, CT for 4 Main St. Undo only works for towns, and a text that was sent can't be unsent.
 CLOSE A REPAIR: say it's done, or to drop it, with the repair's number if there are several. Dropping one tells a booked repair person not to come. Never text only the word stop or cancel: phone carriers treat that as turning off all texts.
 RENT: set it with rent, first name, amount and due day, like: rent Maria 1450 due 1. The line reminds the tenant and tracks it. Say when it's paid, or forward the bank's payment alert. It never collects or moves money.
 SEND SOMEONE A MESSAGE: say tell or ask, their first name and the message, like: tell Maria I'll stop by at 5. Their answer comes back to the landlords. This also works in the middle of a repair, like: ask Maria if the thermostat screen is on.

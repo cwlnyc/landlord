@@ -54,6 +54,8 @@ landlord can answer are passed on. About a cent a text; plain commands skip it.
 | Repair person | `TUE 9AM`, `tomorrow 2pm`, `11/12 10am` | offers a time |
 | Repair person | `NO` | can't do it; goes back to the landlord |
 
+| Landlord | `UNDO` or "wrong town" | takes back the last town saved, drops the search using it, asks again |
+| Landlord | `TOWN Hamden, CT` | sets the home's town, and searches again if one was waiting |
 | Landlord | `FIND HVAC` | searches the web for HVAC near the rental, lists 3 to call |
 | Landlord | `BOOKED 1 TOMORROW 8AM` | you called result 1 and agreed a time; checks with the tenant |
 | Landlord | `BOOKED JOHN TUE 9AM` | same, for someone already saved |

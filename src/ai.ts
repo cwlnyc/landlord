@@ -127,6 +127,8 @@ const LANDLORD_COMMAND_LIST = [
   "#<repair number> can wait | #<repair number> is urgent",
   "TELL <first name> <message>  (pass the landlord's own message or question to that tenant or repair person, worded as the landlord would say it to them; their answer comes back)",
   "CALLS ON | CALLS OFF  (whether this landlord gets phone calls for emergencies)",
+  "UNDO  (take back the last town the line saved for a home; only for a wrong town, nothing else can be undone this way)",
+  "TOWN <town, state> [FOR <street address>]  (which town a home is in, e.g. TOWN Hamden, CT FOR 4 Main St)",
   "UPKEEP  (routine upkeep reminders)",
   "LIST | DONE <repair number> | CANCEL <repair number> | HELP  (HELP only if they ask for the list of commands)",
 ].join("\n");

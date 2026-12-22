@@ -1,4 +1,5 @@
-import { placeOfAddress, readPlace } from "./address.js";
+import { isTown, placeOfAddress, readPlace } from "./address.js";
+import { setTown } from "./town.js";
 import { pickVendor, readContactCard, readContactName, tradeForProblem, tradeLabel } from "./match.js";
 import { followUpQuestion, intakeReply, safetyTip } from "./intake.js";
 import { GENERAL, MAX_QUESTIONS, MAX_STEPS, clip, isDanger, lifeSafety, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
@@ -40,7 +41,7 @@ const HOUR = 60 * MINUTE;
 // "sure", "go ahead", "sounds good", "nah", "not him".
 const YES_WORDS = ["YES", "Y", "YEP", "YUP", "YEAH", "YEA", "YA", "OK", "OKAY", "SURE", "K", "GO", "PLEASE", "PLS", "SOUNDS", "ABSOLUTELY", "DEFINITELY"];
 const NO_WORDS = ["NO", "N", "NOPE", "NAH", "DONT", "NOT"];
-export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", "TELL", "ASK", "CALLS", ...YES_WORDS, ...NO_WORDS];
+export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", "TELL", "ASK", "CALLS", "UNDO", "TOWN", ...YES_WORDS, ...NO_WORDS];
 
 export function digits(phone: string): string {
   return phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -74,7 +75,8 @@ export function placeOf(state: State, repairOrId: Repair | number): string {
 }
 
 export function townOf(unit: Unit): string {
-  return unit.town ?? placeOfAddress(unit.address).town;
+  // One saved before the check existed can be nonsense, and then it has to be asked again.
+  return unit.town && isTown(unit.town) ? unit.town : placeOfAddress(unit.address).town;
 }
 
 function vendorOf(state: State, repair: Repair): Vendor | undefined {
@@ -222,7 +224,7 @@ export function landlordFacts(state: State, from: string): string {
     describeRepairs(state),
     ...state.repairs.filter((r) => OPEN.includes(r.status) && r.troubleshoot?.turns.length).map((r) => `What's been said with ${unitOf(state, r).tenant.name} about #${r.id}:\n${r.troubleshoot!.turns.slice(-10).map((t) => `${t.who === "tenant" ? unitOf(state, r).tenant.name : "The line"}: "${t.text}"`).join("\n")}`),
     `Repair people the bot can text, by code: ${vendorList(state) || "(none)"}`,
-    `Tenants: ${state.units.map((u) => `${u.tenant.name} (${u.address}${u.rent ? `, rent $${u.rent} due day ${u.rentDue ?? 1}` : ""})`).join("; ") || "(none)"}`,
+    `Tenants: ${state.units.map((u) => `${u.tenant.name} (${u.address}${townOf(u) && !u.address.toLowerCase().includes(townOf(u).toLowerCase()) ? `, in ${townOf(u)}` : ""}${u.rent ? `, rent $${u.rent} due day ${u.rentDue ?? 1}` : ""})`).join("; ") || "(none)"}`,
     found ? `Latest search results (for repair #${state.lastFound}):\n${found.map((f, i) => `${i + 1}. ${f.name}`).join("\n")}` : "No search results yet.",
     ...(state.searching ? [`A web search for ${state.searching.trade} near ${state.searching.town} is running right now, started ${new Date(state.searching.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. It takes one to three minutes, and the names are texted when it's done.`] : []),
     ...(setup ? [`The line just asked them to confirm adding or removing ${setup.name}; a yes or no answers that (YES or NO).`] : []),
@@ -684,12 +686,15 @@ export function searchFromYes(state: State, from: string, body: string): string 
   return `FIND ${needOf(repair)} #${repair.id}`;
 }
 
+/** Asking or complaining about the wait. */
+const HURRY = /\b(?:taking|takes|forever|so long|too long|hurry|slow|waiting|search\w*)\b/i;
+
 /** The answer to "What town is it in?", as the FIND command it completes. Asked once; anything else drops it. */
 export function searchFromTown(state: State, from: string, body: string): string | null {
   const key = digits(from);
   const ask = state.pendingTown?.[key];
   if (!ask || !("trade" in ask)) return null;
-  if (asksSomething(body)) return null; // "what's taking so long?" isn't a town; the question still stands
+  if (asksSomething(body) || HURRY.test(body)) return null; // "what's taking so long?" isn't a town; the question still stands
   const { [key]: _, ...others } = state.pendingTown!;
   state.pendingTown = others;
   const text = body.trim().replace(/^(?:it'?s\s+)?(?:in|near)\s+/i, "").replace(/[.!]+$/, "");
@@ -699,10 +704,10 @@ export function searchFromTown(state: State, from: string, body: string): string
 }
 
 /** The answer to "what town is that in?" right after adding a tenant. Null when that isn't what this is. */
-export function townForHome(state: State, from: string, body: string): string | null {
+export function townForHome(state: State, from: string, body: string, now = new Date()): string | null {
   const key = digits(from);
   const ask = state.pendingTown?.[key];
-  if (!ask || !("unitId" in ask) || asksSomething(body)) return null;
+  if (!ask || !("unitId" in ask) || asksSomething(body) || HURRY.test(body)) return null;
   const { [key]: _, ...others } = state.pendingTown!;
   state.pendingTown = others;
   const text = body.trim().replace(/^(?:it'?s\s+)?(?:in|near)\s+/i, "").replace(/[.!]+$/, "");
@@ -710,8 +715,8 @@ export function townForHome(state: State, from: string, body: string): string | 
   const place = readPlace(text);
   const unit = state.units.find((u) => u.id === ask.unitId);
   if (!unit || LANDLORD_COMMANDS.includes(first) || text.split(/\s+/).length > 5 || !/^[a-z]/i.test(text) || !place.town) return null;
-  Object.assign(unit, place);
-  return `Got it, ${unit.address} is in ${place.town}${place.state ? `, ${place.state}` : ""}. I'll look for repair people around there.`;
+  setTown(state, unit, place, now);
+  return `Got it, ${unit.address} is in ${place.town}${place.state ? `, ${place.state}` : ""}. I'll look for repair people around there. (Wrong town? Text UNDO.)`;
 }
 
 /** What to say if they ask for a search that's already going. Null if there isn't one (or it died with the program). */
@@ -1349,7 +1354,7 @@ export function planFind(state: State, text: string, from?: string, now = new Da
   const unit = unitOf(state, repair);
   if (said) {
     const place = readPlace(said[1]!);
-    if (place.town) Object.assign(unit, place);
+    if (place.town) setTown(state, unit, place, now, { repairId: repair.id, trade });
   }
   const town = townOf(unit);
   if (!town) {

@@ -10,7 +10,7 @@
  * texts?": the law needs that agreement first, and the answer is kept as the
  * consent record. Pure like the engine: state in, texts out, `now` passed in.
  */
-import { placeOfAddress } from "./address.js";
+import { isTown, placeOfAddress } from "./address.js";
 import { acceptImport } from "./people.js";
 import type { Outbound, Person, State, Unit } from "./types.js";
 
@@ -204,7 +204,7 @@ export function answerSetup(state: State, landlord: Person, yes: boolean, now: D
   const addr = unit?.address ?? p.address;
   // Asked now, while they're setting up, not in the middle of a repair.
   const home = unit ?? state.units.at(-1)!;
-  const noTown = !home.town && !placeOfAddress(addr).town;
+  const noTown = !(home.town && isTown(home.town)) && !placeOfAddress(addr).town;
   if (noTown) state.pendingTown = { ...state.pendingTown, [digits(landlord.phone)]: { unitId: home.id } };
   return [
     ...reply(
