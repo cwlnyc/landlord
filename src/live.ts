@@ -66,6 +66,7 @@ if (!existsSync(STATE) && !existsSync(SEED)) {
   process.exit(1);
 }
 let state: State = JSON.parse(readFileSync(existsSync(STATE) ? STATE : SEED, "utf8"));
+delete state.searching; // whatever was running stopped with the last run
 
 function save() {
   // Write then rename, so a crash mid-write never leaves half a file.
@@ -162,11 +163,14 @@ async function ring() {
   }
 }
 
-// One text at a time, so two arriving together can't trip over each other.
-let queue = Promise.resolve();
-const serial = (job: () => Promise<void>) => {
-  queue = queue.then(job).catch((error) => console.error("Failed:", error));
-  return queue;
+// One text at a time for each person, so their own stay in order. Nobody waits for
+// anyone else: one stuck AI call once held up every text on the line for 15 minutes.
+// Safe because the engine changes the state in one go, never halfway through a wait.
+const queues = new Map<string, Promise<void>>();
+const inLine = (who: string, job: () => Promise<void>) => {
+  const next = (queues.get(who) ?? Promise.resolve()).then(job).catch((error) => console.error("Failed:", error));
+  queues.set(who, next);
+  return next;
 };
 
 
@@ -195,7 +199,7 @@ const server = createServer(async (req, res) => {
   const since = Date.now();
   const { from, text, media, files } = await readInbound(cfg, params);
   // Danger never waits in line behind a web search. It needs no AI, so it can't get tangled with one.
-  const inTurn = lifeSafety(text) ? (job: () => Promise<void>) => job().catch((error) => lastResort(from, text, error)) : serial;
+  const inTurn = lifeSafety(text) ? (job: () => Promise<void>) => job().catch((error) => lastResort(from, text, error)) : (job: () => Promise<void>) => inLine(digits(from), job);
   await inTurn(async () => {
     console.log(`<- ${from}: ${text.split("\n")[0]}${media.length ? ` [+${media.length} photo]` : ""}`);
     // "Looking for plumbers now" goes out as a real text before the search ends.
@@ -203,7 +207,16 @@ const server = createServer(async (req, res) => {
       save();
       for (const o of sent) early.add(digits(o.to));
       await deliver(sent, since);
-    }, media, files);
+    }, media, files, (job) => {
+      const began = Date.now();
+      void job()
+        .then(async (found) => {
+          console.log(`Search finished in ${Math.round((Date.now() - began) / 1000)}s`);
+          save();
+          await deliver(found);
+        })
+        .catch((error) => console.error("Failed:", error));
+    });
     if (understoodAs) console.log(`   AI read it as: ${understoodAs}`);
     whyNoLandlord(from, out);
     save();
@@ -254,15 +267,15 @@ startSetupPage({
   ai,
   state: () => state,
   add: (work) =>
-    serial(async () => {
+    inLine("setup page", async () => {
       const out = await translateOut(state, prepareOutbound(state, work(), new Date()), ai.translate);
       save();
-      void serial(() => deliver(out)); // after answering the page: a long list takes a second a text
+      void deliver(out); // after answering the page: a long list takes a second a text
     }),
 });
 
 setInterval(() => {
-  void serial(async () => {
+  void inLine("clock", async () => {
     const out = await translateOut(state, prepareOutbound(state, tick(state, new Date()), new Date()), ai.translate);
     if (out.length) {
       save();

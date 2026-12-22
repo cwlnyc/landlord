@@ -538,10 +538,12 @@ const REPORT_TOOL = {
 function claudeFind(client: Anthropic, router: ModelRouter, log: (line: string) => void): Finder {
   // Sonnet searches first; if it finds nothing, Opus tries once.
   return async (plan) => {
-    const first = await search(client, router, log, SEARCH, plan);
+    // However it goes, the landlord hears something within three minutes.
+    const signal = AbortSignal.timeout(170_000);
+    const first = await search(client, router, log, SEARCH, plan, signal);
     if (first.length > 0 || SEARCH === STRONG) return first;
     log("AI search: nothing found, trying the strong model");
-    return search(client, router, log, STRONG, plan);
+    return search(client, router, log, STRONG, plan, signal);
   };
 }
 
@@ -551,6 +553,7 @@ async function search(
   log: (line: string) => void,
   model: string,
   plan: FindPlan,
+  signal: AbortSignal,
 ): Promise<Found[]> {
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     {
@@ -591,7 +594,7 @@ async function search(
       messages,
       // The search filters its results in a sandbox; a resumed turn has to go back to the same one.
       ...(container ? { container } : {}),
-    }, { timeout: 180_000 });
+    }, { timeout: 100_000, signal });
     container = response.container?.id ?? container;
     // A search that failed comes back inside a normal reply, not as an error.
     for (const b of response.content) {

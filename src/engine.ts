@@ -224,6 +224,7 @@ export function landlordFacts(state: State, from: string): string {
     `Repair people the bot can text, by code: ${vendorList(state) || "(none)"}`,
     `Tenants: ${state.units.map((u) => `${u.tenant.name} (${u.address}${u.rent ? `, rent $${u.rent} due day ${u.rentDue ?? 1}` : ""})`).join("; ") || "(none)"}`,
     found ? `Latest search results (for repair #${state.lastFound}):\n${found.map((f, i) => `${i + 1}. ${f.name}`).join("\n")}` : "No search results yet.",
+    ...(state.searching ? [`A web search for ${state.searching.trade} near ${state.searching.town} is running right now, started ${new Date(state.searching.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. It takes one to three minutes, and the names are texted when it's done.`] : []),
     ...(setup ? [`The line just asked them to confirm adding or removing ${setup.name}; a yes or no answers that (YES or NO).`] : []),
     ...(state.pendingClose?.[digits(from)] !== undefined ? [`The line just asked whether to close repair #${state.pendingClose[digits(from)]}; a yes or no answers that (YES or NO).`] : []),
   ].join("\n");
@@ -687,13 +688,37 @@ export function searchFromYes(state: State, from: string, body: string): string 
 export function searchFromTown(state: State, from: string, body: string): string | null {
   const key = digits(from);
   const ask = state.pendingTown?.[key];
-  if (!ask) return null;
+  if (!ask || !("trade" in ask)) return null;
+  if (asksSomething(body)) return null; // "what's taking so long?" isn't a town; the question still stands
   const { [key]: _, ...others } = state.pendingTown!;
   state.pendingTown = others;
   const text = body.trim().replace(/^(?:it'?s\s+)?(?:in|near)\s+/i, "").replace(/[.!]+$/, "");
   const first = text.split(/\s+/)[0]!.toUpperCase().replace(/[^A-Z]/g, "");
-  if (LANDLORD_COMMANDS.includes(first) || text.length > 40 || !/^[a-z]/i.test(text) || !readPlace(text).town) return null;
+  if (LANDLORD_COMMANDS.includes(first) || text.length > 40 || text.split(/\s+/).length > 5 || !/^[a-z]/i.test(text) || !readPlace(text).town) return null;
   return `FIND ${ask.trade} in ${text} #${ask.repairId}`;
+}
+
+/** The answer to "what town is that in?" right after adding a tenant. Null when that isn't what this is. */
+export function townForHome(state: State, from: string, body: string): string | null {
+  const key = digits(from);
+  const ask = state.pendingTown?.[key];
+  if (!ask || !("unitId" in ask) || asksSomething(body)) return null;
+  const { [key]: _, ...others } = state.pendingTown!;
+  state.pendingTown = others;
+  const text = body.trim().replace(/^(?:it'?s\s+)?(?:in|near)\s+/i, "").replace(/[.!]+$/, "");
+  const first = text.split(/\s+/)[0]!.toUpperCase().replace(/[^A-Z]/g, "");
+  const place = readPlace(text);
+  const unit = state.units.find((u) => u.id === ask.unitId);
+  if (!unit || LANDLORD_COMMANDS.includes(first) || text.split(/\s+/).length > 5 || !/^[a-z]/i.test(text) || !place.town) return null;
+  Object.assign(unit, place);
+  return `Got it, ${unit.address} is in ${place.town}${place.state ? `, ${place.state}` : ""}. I'll look for repair people around there.`;
+}
+
+/** What to say if they ask for a search that's already going. Null if there isn't one (or it died with the program). */
+export function alreadySearching(state: State, repairId: number, now: Date): string | null {
+  const s = state.searching;
+  if (!s || s.repairId !== repairId || now.getTime() - new Date(s.at).getTime() > 4 * MINUTE) return null;
+  return `Still looking for ${s.trade} near ${s.town}. I'll text you the names as soon as I have them.`;
 }
 
 function tenantConfirms(state: State, repair: Repair, now: Date): Outbound[] {

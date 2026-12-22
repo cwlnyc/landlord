@@ -10,6 +10,7 @@
  * texts?": the law needs that agreement first, and the answer is kept as the
  * consent record. Pure like the engine: state in, texts out, `now` passed in.
  */
+import { placeOfAddress } from "./address.js";
 import { acceptImport } from "./people.js";
 import type { Outbound, Person, State, Unit } from "./types.js";
 
@@ -201,9 +202,13 @@ export function answerSetup(state: State, landlord: Person, yes: boolean, now: D
   agreed(p.phone, p.name);
   const first = p.name.split(/\s+/)[0]!.toUpperCase();
   const addr = unit?.address ?? p.address;
+  // Asked now, while they're setting up, not in the middle of a repair.
+  const home = unit ?? state.units.at(-1)!;
+  const noTown = !home.town && !placeOfAddress(addr).town;
+  if (noTown) state.pendingTown = { ...state.pendingTown, [digits(landlord.phone)]: { unitId: home.id } };
   return [
     ...reply(
-      `Added ${p.name} at ${addr}.${unit?.rent ? "" : ` For rent reminders: RENT ${first} 1450 DUE 1 (their amount and due day).`} I've texted ${p.name} so they have the number.`,
+      `Added ${p.name} at ${addr}.${unit?.rent ? "" : ` For rent reminders: RENT ${first} 1450 DUE 1 (their amount and due day).`} I've texted ${p.name} so they have the number.${noTown ? `\n\nWhat town is ${addr} in? (Like: Hamden, CT) I need it to find repair people nearby.` : ""}`,
     ),
     ...others(`${landlord.name} added ${p.name} as the tenant at ${addr}.`),
     // Goes through prepareOutbound like every text, so the welcome (who, why, STOP) comes first.

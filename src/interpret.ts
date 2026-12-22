@@ -1,7 +1,7 @@
 import type { Ai } from "./ai.js";
 import { landlordAnswered } from "./alerts.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, plainlyUrgent, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, plainlyUrgent, toSort, searchFromTown, searchFromYes, alreadySearching, townForHome, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { safetyTip } from "./intake.js";
 import { tradeForProblem } from "./match.js";
 import { lifeSafety } from "./troubleshoot.js";
@@ -40,6 +40,8 @@ export async function receive(
   media: string[] = [],
   /** Downloads whatever was attached: only used when a landlord sends a photo or file of people to add. */
   files?: () => Promise<InFile[]>,
+  /** Runs a slow search off to the side and sends what it returns, so no other text waits for it. Without it the search finishes first. */
+  later?: (job: () => Promise<Outbound[]>) => void,
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
   landlordAnswered(state, from, now);
   state.lastTalk = { ...state.lastTalk, [digits(from)]: now.toISOString() };
@@ -70,7 +72,7 @@ export async function receive(
     if (sendNow) await sendNow(ready);
     else early.push(...ready);
   };
-  const result = await respond(state, from, heard.english, now, ai, now_, media, files);
+  const result = await respond(state, from, heard.english, now, ai, now_, media, files, later && ((job) => later(async () => translateOut(state, prepareOutbound(state, await job(), now), ai.translate))));
   const out = await translateOut(state, prepareOutbound(state, [...heard.notices, ...result.out], now), ai.translate, quoted);
   return { ...result, out: [...early, ...out] };
 }
@@ -127,6 +129,7 @@ async function respond(
   sendNow: (out: Outbound[]) => Promise<void>,
   media: string[],
   files?: () => Promise<InFile[]>,
+  later?: (job: () => Promise<Outbound[]>) => void,
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
   let text = body.trim();
   const isLandlord = state.landlords.some((l) => digits(l.phone) === digits(from));
@@ -206,6 +209,9 @@ async function respond(
     return { out: [{ to: from, body: `${safetyTip(text) ?? "Get everyone somewhere safe, and call 911 if anyone could be hurt."} If this is about a tenant, call them right now and tell them the same.`, level: "emergency" }] };
   }
 
+  const placed = isLandlord ? townForHome(state, from, text) : null;
+  if (placed) return { out: [{ to: from, body: placed }] };
+
   // Anything that isn't plainly a command: the AI picks the one they mean, or just answers.
   if (isLandlord && ai.talk && text && !search && !booking && !isPlainCommand(text) && (!state.pendingContact || asksSomething(text))) {
     const context = landlordContext(state, from);
@@ -214,7 +220,8 @@ async function respond(
       const command = said.command?.trim();
       if (command && usableReply("landlord", command, now)) {
         remember(state, from, text, `(did: ${command})`);
-        text = command;
+        // "yeah go look": a YES to "Search for plumbers?" is a search, however it was put.
+        text = searchFromYes(state, from, command) ?? command;
         understoodAs = command;
       } else {
         const reply = safeReply(said.reply, context);
@@ -265,15 +272,25 @@ async function respond(
   if (isLandlord && /^find\b/i.test(text)) {
     const plan = planFind(state, text, from, now);
     if ("reply" in plan) return { out: [{ to: from, body: plan.reply }], understoodAs };
+    const going = alreadySearching(state, plan.repairId, now);
+    if (going) return { out: [{ to: from, body: going }], understoodAs };
     // A web search takes a while; say so at once, or it looks broken.
-    await sendNow([{ to: from, body: `Looking for ${plan.trade} near ${plan.town} for ${placeOf(state, plan.repairId)} now. This takes about a minute.` }]);
-    try {
-      const results = await ai.find(plan);
-      return { out: showFound(state, plan, results, !ai.live), understoodAs };
-    } catch (error) {
-      console.error("find failed:", error);
-      return { out: [{ to: from, body: "The search didn't work just now. Try again in a minute." }], understoodAs };
-    }
+    await sendNow([{ to: from, body: `Looking for ${plan.trade} near ${plan.town} for ${placeOf(state, plan.repairId)} now. This takes a minute or two.` }]);
+    const started = { repairId: plan.repairId, trade: plan.trade, town: plan.town, at: now.toISOString() };
+    state.searching = started;
+    const run = async (): Promise<Outbound[]> => {
+      try {
+        return showFound(state, plan, await ai.find(plan), !ai.live);
+      } catch (error) {
+        console.error("find failed:", error);
+        return [{ to: from, body: `The search for ${plan.trade} didn't work just now. Text me "find ${plan.trade}" to try again.` }];
+      } finally {
+        if (state.searching === started) delete state.searching;
+      }
+    };
+    if (!later) return { out: await run(), understoodAs };
+    later(run);
+    return { out: [], understoodAs };
   }
 
   // A new repair: the AI judges whether it's urgent ("it's freezing in

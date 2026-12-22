@@ -138,7 +138,9 @@ export type State = {
   /** A tenant said a repair is over: landlord number -> the repair they were asked to close. */
   pendingClose?: Record<string, number>;
   /** Asked "what town is it in?" before a search: landlord number -> what to search for once they answer. */
-  pendingTown?: Record<string, { repairId: number; trade: string }>;
+  pendingTown?: Record<string, { repairId: number; trade: string } | { unitId: string }>;
+  /** The web search running right now, so nobody has to wonder. */
+  searching?: { repairId: number; trade: string; town: string; at: string };
   /** Landlords the line asked who they booked (after a search, or a call-back). */
   pendingBook?: Record<string, { repairId: number; code?: string }>;
   /** Landlords asked whether a tenant's rent came in, by number, with the unit. */
