@@ -310,7 +310,7 @@ export function needOf(repair: Repair): string | null {
   return repair.trade ?? tradeForProblem(repair.text);
 }
 
-const COMPLAINT = /\b(?:no|not|isn'?t|won'?t|doesn'?t|don'?t|can'?t|stopped|broken?|leak\w*|clog\w*|dead|stuck|out|dripping|flood\w*|crack\w*|locked)\b/i;
+const COMPLAINT = /\b(?:no|not|ain'?t|isn'?t|aren'?t|won'?t|doesn'?t|don'?t|can'?t|stopped|broken?|leak\w*|clog\w*|dead|stuck|out|dripping|flood\w*|crack\w*|locked)\b/i;
 
 /**
  * Whether a tenant with something open is reporting something else. "My heat
@@ -557,6 +557,8 @@ function intakeFor(state: State, unit: Unit, now: Date): Repair | undefined {
 function addDetails(state: State, repair: Repair, unit: Unit, text: string, media: string[], now: Date): Outbound[] {
   const danger = lifeSafety(text);
   if (danger) raiseAlert(state, repair, unit, "emergency", text, now);
+  // Said again and nobody's been sent: as pressing as the first time.
+  else if (repair.status === "new" && isUrgent(repair) && reportsAgain(repair, text)) raiseAlert(state, repair, unit, "urgent", text, now);
   if (text) repair.details = [...(repair.details ?? []), text];
   if (media.length) repair.photos = [...(repair.photos ?? []), ...media];
   // Words and a photo is all the repair person needs; otherwise one more text counts.
@@ -571,7 +573,7 @@ function addDetails(state: State, repair: Repair, unit: Unit, text: string, medi
     ...toLandlords(
       state,
       `${name} added about ${placeOf(state, repair)}: ${said}${repair.status === "new" && repair.suggested ? `\n\n${suggest(state, repair)}` : ""}`,
-      danger ? "emergency" : undefined,
+      danger ? "emergency" : isUrgent(repair) ? "urgent" : undefined,
     ).map(withMedia),
   ];
   const vendor = vendorOf(state, repair);
@@ -1107,9 +1109,30 @@ function troubleshootTurn(state: State, repair: Repair, unit: Unit, text: string
   if (media.length) repair.photos = [...(repair.photos ?? []), ...media];
   // Questions only: a leak is what they're about, not a reason to stop. With steps to try, any danger is.
   if (repair.troubleshoot!.topic === GENERAL.id ? lifeSafety(text) : isDanger(text)) return stopUnsafe(state, repair, text, now);
+  const idle = now.getTime() - new Date(repair.troubleshoot!.lastAt).getTime();
   repair.troubleshoot!.turns.push({ who: "tenant", text: text || "(sent a photo)" });
   repair.troubleshoot!.lastAt = now.toISOString();
+  // Reporting it all over again after a break isn't just an answer: the landlord should know it's still going on.
+  if (idle >= 10 * MINUTE && reportsAgain(repair, text)) {
+    if (isUrgent(repair)) raiseAlert(state, repair, unit, "urgent", text, now);
+    return toLandlords(
+      state,
+      `${unit.tenant.name} texted again about ${placeOf(state, repair)}: "${text}"\nI'm still working on it with them. To send someone now instead: ${suggest(state, repair)}`,
+      isUrgent(repair) ? "urgent" : undefined,
+    );
+  }
   return [];
+}
+
+/** "my heat ain't working" about a repair that's already open: the same complaint, said again in full. */
+function reportsAgain(repair: Repair, text: string): boolean {
+  return text.split(/\s+/).length >= 3 && COMPLAINT.test(text) && tradeForProblem(text) !== null && tradeForProblem(text) === needOf(repair);
+}
+
+/** Whether a tenant's text is a complaint about something they have open, whatever the AI made of it. */
+export function complainsAgain(state: State, from: string, body: string): boolean {
+  const unit = unitFrom(state, from);
+  return !!unit && state.repairs.some((r) => r.unitId === unit.id && OPEN.includes(r.status) && reportsAgain(r, body.trim()));
 }
 
 function stopUnsafe(state: State, repair: Repair, said: string, now: Date): Outbound[] {

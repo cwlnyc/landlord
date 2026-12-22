@@ -290,4 +290,22 @@ describe("every problem gets worked on, not just forwarded", () => {
     expect(id("dryer smells like burning")).toBeUndefined();
     expect(id("water heater is leaking")).toBeUndefined();
   });
+
+  it("reporting it again after a break reaches the landlord, whatever the AI makes of it", async () => {
+    const later = new Date(NOON.getTime() + 2 * 3_600_000);
+    const s = fresh();
+    const { ai } = MASON_AI([step("Is the thermostat on?"), step("Still blank?"), step("And now?")]);
+    await receive(s, MARIA, "my heat is not working", NOON, ai);
+    let r = await receive(s, MARIA, "it's on but no heat still", new Date(NOON.getTime() + 60_000), ai);
+    expect(to(r.out, MOM)).toEqual([]); // an answer a minute later is just an answer
+    r = await receive(s, MARIA, "my heat aint workinh", later, ai);
+    expect(to(r.out, MOM)[0]).toMatch(/^URGENT: Maria texted again about .*my heat aint workinh.*Send Sam/s);
+    expect(s.repairs).toHaveLength(1);
+
+    const s2 = fresh();
+    const chatty = MASON_AI([step("ok", "needs_pro", "No heat.")], async () => ({ kind: "chat", id: null }));
+    chatty.ai.tenantTalk = async () => ({ kind: "answer", reply: "ok" });
+    await receive(s2, MARIA, "my heat is not working", NOON, chatty.ai);
+    expect(to((await receive(s2, MARIA, "my heat aint workinh", later, chatty.ai)).out, MOM)[0]).toMatch(/^URGENT: Maria added about/);
+  });
 });

@@ -1,7 +1,7 @@
 import type { Ai } from "./ai.js";
 import { landlordAnswered } from "./alerts.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import type { Photo } from "./troubleshoot.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
@@ -191,7 +191,8 @@ async function respond(
       const talking = !!awaitingOrActive(state, from);
       // In the middle of working on it, "it works now" is an answer to that.
       resolved = s?.kind === "over" && !talking;
-      chat = s?.kind === "chat" && !talking;
+      // A complaint is never small talk: the landlord hears it.
+      chat = s?.kind === "chat" && !talking && !complainsAgain(state, from, text);
     } catch (error) {
       console.error("sort failed:", error); // the engine's own rules decide
     }

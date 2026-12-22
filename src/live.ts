@@ -103,6 +103,21 @@ async function deliver(out: Outbound[]) {
   }
 }
 
+const early = new Set<string>();
+/** A tenant texted and no landlord is being told: says why, since that's the first thing anyone would ask. */
+function whyNoLandlord(from: string, out: Outbound[]) {
+  const texted = [...early, ...out.map((o) => digits(o.to))];
+  early.clear();
+  if (!state.units.some((u) => digits(u.tenant.phone) === digits(from))) return;
+  for (const l of state.landlords) {
+    const d = digits(l.phone);
+    if (texted.includes(d)) continue;
+    if (state.optedOut?.includes(d)) console.log(`   ${l.name} isn't told: they texted STOP. They have to text START to come back.`);
+    else if (state.held?.some((o) => digits(o.to) === d)) console.log(`   ${l.name} is told at 8am (nothing urgent, and calls are on).`);
+    else console.log(`   ${l.name} isn't told about this one: it's part of a conversation that's still going.`);
+  }
+}
+
 /** Calls landlords about emergencies nobody has answered yet. */
 async function ring() {
   const calls = dueCalls(state, new Date());
@@ -156,11 +171,13 @@ const server = createServer(async (req, res) => {
     const { from, text, media, files } = await readInbound(cfg, params);
     console.log(`<- ${from}: ${text.split("\n")[0]}${media.length ? ` [+${media.length} photo]` : ""}`);
     // "Looking for plumbers now" goes out as a real text before the search ends.
-    const { out, understoodAs } = await receive(state, from, text, new Date(), ai, true, async (early) => {
+    const { out, understoodAs } = await receive(state, from, text, new Date(), ai, true, async (sent) => {
       save();
-      await deliver(early);
+      for (const o of sent) early.add(digits(o.to));
+      await deliver(sent);
     }, media, files);
     if (understoodAs) console.log(`   AI read it as: ${understoodAs}`);
+    whyNoLandlord(from, out);
     save();
     await deliver(out);
     await ring();
@@ -198,6 +215,8 @@ process.on("SIGINT", () => process.exit(0));
 server.listen(PORT, () => {
   console.log(`Repair line LIVE on port ${PORT}, number ${cfg.from}`);
   console.log(ai.live ? "AI on" : "AI off (no ANTHROPIC_API_KEY)");
+  for (const l of state.landlords) if (state.optedOut?.includes(digits(l.phone))) console.log(`WARNING: ${l.name} texted STOP, so they get nothing. They have to text START.`);
+  if (ALLOW_ONLY.length) for (const l of state.landlords) if (!ALLOW_ONLY.includes(digits(l.phone))) console.log(`WARNING: ${l.name} isn't in ALLOW_ONLY, so they get nothing.`);
   if (ALLOW_ONLY.length) console.log(`Test mode: only texting ${ALLOW_ONLY.length} allowed number(s).`);
 });
 

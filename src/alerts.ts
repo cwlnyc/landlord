@@ -28,7 +28,7 @@ const AWAKE = 60 * MIN;
 /** Marks a repair as one to call about until a landlord answers. */
 export function raiseAlert(state: State, repair: Repair, unit: Unit, level: Level, said: string, now: Date): void {
   const what = level === "emergency" ? "emergency" : "urgent repair";
-  const say = `This is Landlord Line, with an ${what} at ${unit.address.replace(/\bSt\b/g, "Street")}. ${unit.tenant.name} says: ${said.slice(0, 200)}. Check your texts, and text this number back to stop these calls.`;
+  const say = `This is Landlord Line, with an ${what} at ${unit.address.replace(/\bSt\b/g, "Street")}. ${unit.tenant.name} says: ${said.slice(0, 200)}. Check your texts. To stop these calls, text the word OK to this number.`;
   const had = state.alerts?.find((a) => a.repairId === repair.id);
   if (had?.level === "emergency" || had?.level === level) return;
   state.alerts = [...(state.alerts ?? []).filter((a) => a !== had), { repairId: repair.id, level, say, at: now.toISOString(), calls: 0 }];
@@ -81,5 +81,5 @@ export function callsCommand(state: State, phone: string, arg: string | undefine
   }
   if (want !== "ON") return on ? "Emergency calls are on. CALLS OFF turns them off." : "Emergency calls are off. Reply CALLS ON and I'll call you for gas, smoke or sparks, and for urgent repairs nobody answers in 15 minutes.";
   state.callMe = [...new Set([...(state.callMe ?? []), d])];
-  return `OK, I'll call you right away for gas, smoke or sparks, and for urgent repairs nobody answers in 15 minutes. Text me anything to stop the calls. Everything else at night waits until 8am. ${HOW} CALLS OFF turns this off.`;
+  return `OK, I'll call you right away for gas, smoke or sparks, and for urgent repairs nobody answers in 15 minutes. Text OK to stop the calls (not STOP: that turns off everything). Everything else at night waits until 8am. ${HOW} CALLS OFF turns this off.`;
 }
