@@ -1,7 +1,7 @@
 import type { Ai } from "./ai.js";
 import { landlordAnswered } from "./alerts.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, plainlyUrgent, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import type { Photo } from "./troubleshoot.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
@@ -272,7 +272,10 @@ async function respond(
   // here" is; "the heater makes a small noise" isn't), and picks the trade
   // when the words don't say ("half the apartment went dark").
   let hints: TextHints = { media };
-  if (!resolved && ai.triage && text && isNewRepair(state, from, text, about)) {
+  // What the words already settle doesn't wait: the landlord should hear "no heat" in seconds.
+  const plain = tradeForProblem(text) !== null && plainlyUrgent(text);
+  if (plain) hints = { media, urgent: true };
+  else if (!resolved && ai.triage && text && isNewRepair(state, from, text, about)) {
     try {
       const t = await ai.triage(text);
       if (t) hints = { media, trade: tradeForProblem(text) ? null : t.trade, urgent: t.urgent };

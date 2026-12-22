@@ -271,6 +271,7 @@ function claudeTriage(client: Anthropic, router: ModelRouter): TriageReader {
       (t) => t !== null && (t.trade !== null || t.urgent !== null),
       // A spot check agrees when both say the same trade and the same urgency.
       (a, b) => !!a && !!b && a.trade === b.trade && a.urgent === b.urgent,
+      true,
     );
   };
 }
@@ -302,7 +303,7 @@ function claudeSort(client: Anthropic, router: ModelRouter): NonNullable<Ai["sor
       const out = response.stop_reason === "refusal" ? null : response.parsed_output;
       return { value: out ? { kind: out.kind, id: out.id } : null, sure: !cheap || (out as { sure?: boolean } | null)?.sure === true, costUsd: costOf(model, response.usage), model };
     };
-    return router.run<Sorted>("sort a tenant's text", () => ask(CHEAP, CHEAP !== STRONG), () => ask(STRONG, false), (v) => v !== null, (a, b) => a?.kind === b?.kind && (a?.id === b?.id || a?.kind === "new" || a?.kind === "chat"));
+    return router.run<Sorted>("sort a tenant's text", () => ask(CHEAP, CHEAP !== STRONG), () => ask(STRONG, false), (v) => v !== null, (a, b) => a?.kind === b?.kind && (a?.id === b?.id || a?.kind === "new" || a?.kind === "chat"), true);
   };
 }
 

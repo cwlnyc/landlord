@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { makeAi } from "./ai.js";
 import { dueCalls } from "./alerts.js";
 import { digits, tick } from "./engine.js";
+import { lifeSafety } from "./troubleshoot.js";
 import { prepareOutbound } from "./compliance.js";
 import { receive } from "./interpret.js";
 import "./inflate.js";
@@ -84,7 +85,15 @@ function known(phone: string): boolean {
   );
 }
 
-async function deliver(out: Outbound[]) {
+/** What matters most goes first, and nobody waits for someone else's texts to finish sending. */
+async function deliver(out: Outbound[], since?: number) {
+  const people = new Map<string, Outbound[]>();
+  for (const o of [...out.filter((x) => x.level), ...out]) if (!people.has(digits(o.to))) people.set(digits(o.to), []);
+  for (const o of out) people.get(digits(o.to))!.push(o); // each person's own texts stay in order
+  await Promise.all([...people.values()].map((theirs) => deliverTo(theirs, since)));
+}
+
+async function deliverTo(out: Outbound[], since?: number) {
   for (const o of out) {
     if (!known(o.to)) {
       console.warn(`Not sent (unknown number ${o.to}): ${o.body}`);
@@ -96,7 +105,7 @@ async function deliver(out: Outbound[]) {
     }
     try {
       await sendSms(cfg, o.to, o.body, o.media);
-      console.log(`-> ${o.to}: ${o.body.split("\n")[0]}${o.media?.length ? ` [+${o.media.length} photo]` : ""}`);
+      console.log(`-> ${o.to}: ${o.body.split("\n")[0]}${o.media?.length ? ` [+${o.media.length} photo]` : ""}${since ? `  (${((Date.now() - since) / 1000).toFixed(1)}s)` : ""}`);
     } catch (error) {
       console.error(String(error));
     }
@@ -167,19 +176,22 @@ const server = createServer(async (req, res) => {
   // Answer Twilio right away; the work and the replies happen after.
   res.writeHead(200, { "content-type": "text/xml" }).end(EMPTY_TWIML);
 
-  await serial(async () => {
-    const { from, text, media, files } = await readInbound(cfg, params);
+  const since = Date.now();
+  const { from, text, media, files } = await readInbound(cfg, params);
+  // Danger never waits in line behind a web search. It needs no AI, so it can't get tangled with one.
+  const inTurn = lifeSafety(text) ? (job: () => Promise<void>) => job().catch((error) => console.error("Failed:", error)) : serial;
+  await inTurn(async () => {
     console.log(`<- ${from}: ${text.split("\n")[0]}${media.length ? ` [+${media.length} photo]` : ""}`);
     // "Looking for plumbers now" goes out as a real text before the search ends.
     const { out, understoodAs } = await receive(state, from, text, new Date(), ai, true, async (sent) => {
       save();
       for (const o of sent) early.add(digits(o.to));
-      await deliver(sent);
+      await deliver(sent, since);
     }, media, files);
     if (understoodAs) console.log(`   AI read it as: ${understoodAs}`);
     whyNoLandlord(from, out);
     save();
-    await deliver(out);
+    await deliver(out, since);
     await ring();
   });
 });

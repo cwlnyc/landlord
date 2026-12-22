@@ -297,7 +297,7 @@ export function isNewRepair(state: State, from: string, body: string, about?: Te
   const text = body.trim();
   if (readsUrgency(text)?.[3] && openFor(state, unit)) return false;
   if (startsNew(state, unit, text, about)) return true;
-  if (typeof about === "number" || troubleshooting(state, unit)) return false;
+  if (typeof about === "number" || troubleshooting(state, unit) || complainsAgain(state, from, text)) return false;
   if (saysResolved(state, from, text, new Date()) === true) return false;
   if (questionFor(state, unit) || intakeFor(state, unit, new Date())) return false;
   const waiting = state.repairs.find((r) => r.unitId === unit.id && r.status === "asking-tenant");
@@ -334,6 +334,8 @@ export function toSort(state: State, from: string, body: string, now: Date): { i
   const text = body.trim();
   if (!unit || !text || landlordOf(state, from) || vendorFrom(state, from) || isRentText(text) || lifeSafety(text) || readsUrgency(text)?.[3]) return [];
   if (saysResolved(state, from, text, now) === true) return [];
+  // The words already say: a different trade is a new problem, the same complaint is the same one.
+  if (startsNew(state, unit, text) || complainsAgain(state, from, text)) return [];
   const open = state.repairs.filter((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep);
   const waiting = open.find((r) => r.status === "asking-tenant");
   if (waiting && (isYes(text) || isNo(text) || (waiting.offers?.length && pickOffer(waiting.offers, text, now) !== null))) return [];
@@ -394,7 +396,8 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
   if (isRentText(text)) return tenantRentText(state, unit, text, now);
   // Just reported something: what they send next is more about it.
   const about = state.repairs.find((r) => r.id === hints.about && r.unitId === unit.id && OPEN.includes(r.status));
-  const open = isNew ? undefined : (about ?? intakeFor(state, unit, now));
+  const same = state.repairs.find((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep && reportsAgain(r, text));
+  const open = isNew ? undefined : (about ?? intakeFor(state, unit, now) ?? same);
   if (open && (text || media.length)) return addDetails(state, open, unit, text, media, now);
   if (!text && media.length) {
     return [{ to: unit.tenant.phone, body: "Thanks for the photo. What's the problem? Text a few words and I'll tell your landlord." }];
@@ -1129,10 +1132,10 @@ function reportsAgain(repair: Repair, text: string): boolean {
   return text.split(/\s+/).length >= 3 && COMPLAINT.test(text) && tradeForProblem(text) !== null && tradeForProblem(text) === needOf(repair);
 }
 
-/** Whether a tenant's text is a complaint about something they have open, whatever the AI made of it. */
+/** Whether a tenant's text is plainly the same complaint about their one open repair of that kind. */
 export function complainsAgain(state: State, from: string, body: string): boolean {
   const unit = unitFrom(state, from);
-  return !!unit && state.repairs.some((r) => r.unitId === unit.id && OPEN.includes(r.status) && reportsAgain(r, body.trim()));
+  return !!unit && state.repairs.filter((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep && reportsAgain(r, body.trim())).length === 1;
 }
 
 function stopUnsafe(state: State, repair: Repair, said: string, now: Date): Outbound[] {
@@ -1264,6 +1267,22 @@ export type FindPlan = {
 
 // Word stems on purpose: "waters", "water's", "leaking", "flooded" all count.
 const URGENT = /\b(heat\w*|furnace|boiler|water\w*|leak\w*|flood\w*|burst\w*|sewage|backed up|no power|power out|spark\w*|smoke|gas|locked out)/i;
+
+/**
+ * So plainly urgent that asking the AI would only keep the landlord waiting:
+ * danger, no heat, water or power, a burst pipe, locked out. "The heater
+ * makes a small noise sometimes" isn't.
+ */
+export function plainlyUrgent(text: string): boolean {
+  if (lifeSafety(text)) return true;
+  if (/\b(?:small|little|slight\w*|sometimes|occasional\w*|once in a while|a bit|nois\w*)\b/i.test(text)) return false;
+  if (/\b(?:burst|flood\w*|pouring|gushing|locked out)\b/i.test(text)) return true;
+  return (
+    /\b(?:heat|heating|heater|furnace|boiler|water|power|electricity)\b/i.test(text) &&
+    !/\b(?:dryer|fridge|dishwasher|washer|stove|oven|filter|pressure)\b/i.test(text) &&
+    /\b(?:no|ain'?t|isn'?t|not|won'?t|doesn'?t|stopped|out|dead|off|broken?|died)\b/i.test(text)
+  );
+}
 
 /** When a repair person is needed, for the search: now if urgent, else the next couple of days. */
 /** Urgent if the AI or the landlord said so; else from the words. */

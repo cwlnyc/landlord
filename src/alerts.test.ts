@@ -108,3 +108,29 @@ describe("nights, with calls on", () => {
     expect(s.callMe).toEqual([]);
   });
 });
+
+describe("how fast the landlord hears", () => {
+  /** An AI where every call is written down, and the landlord's text too, in order. */
+  const run = async (texts: [string, number][]) => {
+    const order: string[] = [];
+    const ai = {
+      understand: async () => null, live: true, find: async () => [],
+      sort: async () => (order.push("AI sort"), { kind: "more", id: 1 }), triage: async () => (order.push("AI triage"), { trade: "HVAC", urgent: true }),
+      tenantTalk: async () => (order.push("AI talk"), { kind: "answer", reply: "ok" }), troubleshoot: async () => (order.push("AI step"), { reply: "Is it on?", status: "continue", summary: "" }),
+    } as unknown as Ai;
+    const s = fresh(false);
+    for (const [text, min] of texts) {
+      order.length = 0;
+      await receive(s, MARIA, text, after(DAY, min), ai, true, async (sent) => void (sent.some((o) => o.to === MOM) && order.push("MOM")));
+    }
+    return order;
+  };
+  it("no AI call comes before her text when the words are plain", async () => {
+    expect(await run([["my heat aint workinh", 0]])).toEqual(["MOM", "AI step"]);
+    expect(await run([["my kitchen sink is leaking", 0], ["my heat aint workinh", 5]])).toEqual(["MOM", "AI step"]);
+    expect(await run([["my heat is not working", 0], ["my heat aint workinh", 120]])).toEqual(["MOM", "AI step"]);
+  });
+  it("things that could go either way still get asked about", async () => {
+    expect((await run([["the heater makes a small noise sometimes", 0]]))[0]).toBe("AI triage");
+  });
+});

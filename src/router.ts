@@ -92,6 +92,8 @@ export class ModelRouter {
     good: (value: T | null) => boolean,
     /** Whether two answers mean the same thing ("2pm" and "2:00pm"). */
     same: (a: T | null, b: T | null) => boolean = (a, b) => a === b,
+    /** Someone's waiting on this: the sure cheap answer is used at once and spot checks finish afterwards, for the record only. */
+    quick = false,
   ): Promise<T | null> {
     const s = this.stats.get(key) ?? { recent: [], calls: 0, checked: 0, disagreed: 0, accepted: 0 };
     this.stats.set(key, s);
@@ -120,6 +122,10 @@ export class ModelRouter {
           return a.value;
         }
         // Spot check: the strong model answers too, and wins if they differ.
+        if (quick) {
+          void this.checkLater(key, s, a, strong, good, same);
+          return a.value;
+        }
         let b: Attempt<T> | null = null;
         try {
           b = await strong();
@@ -149,6 +155,29 @@ export class ModelRouter {
       `AI ${key}: ${b.model}${skip ? " (cheap model skipped: it's been wrong here lately)" : " (cheap model wasn't sure)"} $${b.costUsd.toFixed(4)} · total $${this.totalUsd.toFixed(2)}`,
     );
     return good(b.value) ? b.value : null;
+  }
+
+  private async checkLater<T>(
+    key: string,
+    s: { recent: boolean[]; checked: number; disagreed: number },
+    a: Attempt<T>,
+    strong: () => Promise<Attempt<T>>,
+    good: (v: T | null) => boolean,
+    same: (a: T | null, b: T | null) => boolean,
+  ): Promise<void> {
+    let agree = true;
+    try {
+      const b = await strong();
+      this.add(b.costUsd);
+      s.checked++;
+      agree = same(a.value, b.value) || !good(b.value);
+      if (!agree) s.disagreed++;
+      this.opts.log(`AI ${key}: checked afterwards, ${agree ? "agreed" : `DISAGREED (${a.model} said ${JSON.stringify(a.value)}, ${b.model} said ${JSON.stringify(b.value)})`} · total $${this.totalUsd.toFixed(2)}`);
+    } catch {
+      // Can't check this time; the cheap answer stands, unjudged.
+    }
+    s.recent.push(agree);
+    if (s.recent.length > this.opts.window) s.recent.shift();
   }
 
   add(costUsd: number) {
