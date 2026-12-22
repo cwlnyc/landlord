@@ -1,7 +1,8 @@
 import type { Ai } from "./ai.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, saysResolved, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
+import type { Photo } from "./troubleshoot.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
 import { offerImport } from "./people.js";
 import { phonesIn } from "./phones.js";
@@ -91,6 +92,16 @@ async function peopleSent(state: State, from: string, text: string, ai: Ai, send
   return offerImport(state, from, people);
 }
 
+/** A tenant's pictures, for the AI to look at. One that won't load is no reason to stop helping. */
+async function photosFrom(files: () => Promise<InFile[]>): Promise<Photo[]> {
+  try {
+    return (await files()).map((f) => readFile(f).forAi).filter((f): f is Photo => !!f && "data" in f && f.type !== "application/pdf").slice(0, 4);
+  } catch (error) {
+    console.error("couldn't load the photo:", error);
+    return [];
+  }
+}
+
 /** Unclear whether they want no more texts at all: the AI reads it, and if it can't, they're taken at their word. */
 async function reallyStop(text: string, ai: Ai): Promise<boolean> {
   if (!ai.stops) return true;
@@ -163,14 +174,24 @@ async function respond(
   const search = booking ? null : (searchFromTown(state, from, text) ?? searchFromYes(state, from, text));
   if (search) text = search;
 
-  // "False alarm" and the like: plain words are read by the engine, the rest by the AI.
+  // A tenant with something open: is this more about it, a new problem, or "it's fine now"?
+  // Plain words are read by the engine; the AI settles the rest.
   let resolved = false;
-  const over = saysResolved(state, from, text, now);
-  if (over === "ask" && ai.resolved) {
+  let about: TextHints["about"];
+  let chat = false;
+  const open = isLandlord || !ai.sort ? [] : toSort(state, from, text, now);
+  if (open.length) {
     try {
-      resolved = await ai.resolved(text);
+      const s = await ai.sort!({ text, open, lastSent: state.lastSent?.[digits(from)] });
+      const id = open.find((r) => r.id === s?.id)?.id ?? (open.length === 1 ? open[0]!.id : undefined);
+      if (s?.kind === "new") about = "new";
+      else if (s) about = id;
+      const talking = !!awaitingOrActive(state, from);
+      // In the middle of working on it, "it works now" is an answer to that.
+      resolved = s?.kind === "over" && !talking;
+      chat = s?.kind === "chat" && !talking;
     } catch (error) {
-      console.error("resolved failed:", error); // carries on as before: a detail or a new report
+      console.error("sort failed:", error); // the engine's own rules decide
     }
   }
 
@@ -196,7 +217,7 @@ async function respond(
     }
   }
   // A tenant asking something ("when is he coming?") isn't reporting a repair.
-  if (!isLandlord && ai.tenantTalk && !resolved && tenantAsks(state, from, text, now)) {
+  if (!isLandlord && ai.tenantTalk && !resolved && about !== "new" && (chat || tenantAsks(state, from, text, now))) {
     const context = tenantContext(state, from);
     try {
       const said = await ai.tenantTalk({ role: "tenant", context, text, now });
@@ -248,7 +269,7 @@ async function respond(
   // here" is; "the heater makes a small noise" isn't), and picks the trade
   // when the words don't say ("half the apartment went dark").
   let hints: TextHints = { media };
-  if (!resolved && ai.triage && text && isNewRepair(state, from, text)) {
+  if (!resolved && ai.triage && text && isNewRepair(state, from, text, about)) {
     try {
       const t = await ai.triage(text);
       if (t) hints = { media, trade: tradeForProblem(text) ? null : t.trade, urgent: t.urgent };
@@ -256,14 +277,17 @@ async function respond(
       console.error("triage failed:", error);
     }
   }
-  const out = handleText(state, from, text, now, { ...hints, resolved, canTroubleshoot: !!ai.troubleshoot });
+  const out = handleText(state, from, text, now, { ...hints, resolved, ...(about !== undefined ? { about } : {}), canTroubleshoot: !!ai.troubleshoot });
   // Walking the tenant through a simple fix: the AI writes the next step. If it
   // fails, the step is null and the landlord is offered a repair person instead.
   const fixing = ai.troubleshoot ? awaitingTroubleshoot(state, from) : undefined;
   if (fixing) {
+    // "Got it" and the landlord's alert go out now; the AI's part follows in a few seconds.
+    if (out.length) await sendNow(out.splice(0));
     let step = null;
     try {
-      step = await ai.troubleshoot!({ name: fixing.name, problem: fixing.problem, topic: fixing.topic, turns: fixing.turns });
+      const photos = media.length && files ? await photosFrom(files) : [];
+      step = await ai.troubleshoot!({ name: fixing.name, problem: fixing.problem, topic: fixing.topic, turns: fixing.turns, before: fixing.before, ...(photos.length ? { photos } : {}) });
     } catch (error) {
       console.error("troubleshoot failed:", error);
     }

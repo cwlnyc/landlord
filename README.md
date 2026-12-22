@@ -145,6 +145,21 @@ them through the everyday fix before anyone is sent, one short text at a time:
 | smoke detector chirping | a new battery, the test button |
 | garbage disposal | the reset button underneath (never a hand inside) |
 | toilet running or clogged | plunger, handle, flapper chain |
+| no hot water | one tap or all, wait an hour, the breaker (once) |
+| slow drain | clear what's visible, plunge (never drain cleaner) |
+| fridge, washer, dishwasher, dryer | power, settings, door, filters |
+
+**Everything else** gets two to four questions instead, picked by the AI so the
+right person comes once and comes ready; it may not suggest trying anything.
+Leaks are handled this way too, after the shutoff-valve tip. What was found and
+the likely cause go to the landlord with who to send, and to the repair person
+in the job text. Photos the tenant sends are looked at along the way.
+
+A tenant can have several problems open at once. The AI sorts each new text:
+more about one of them, a new problem, over, or just chat. Without it, a
+complaint that needs a different trade starts a new repair. The landlord can
+join in: "ask Maria if the thermostat is on" goes to her, and her answer goes
+to both the landlord and the AI.
 
 The landlord hears about it at once, with the usual "Send Sam? Reply YES", and
 can send someone any time, which ends the walkthrough. It ends one of three
@@ -154,8 +169,8 @@ St with Maria, no repair person needed: the thermostat batteries were dead"),
 quiet: 45 minutes when urgent, 3 hours otherwise), or **unsafe**.
 
 What's safe is decided in code (`src/troubleshoot.ts`), never by the AI: gas,
-CO, smoke, fire, sparks, burning smells, leaks and flooding, water near
-anything electrical, someone feeling unwell. Those are never walked through;
+CO, smoke, fire, sparks, burning smells, water near anything electrical,
+someone feeling unwell. Those are never talked through;
 they get the safety step and go to the landlord as urgent, including when the
 tenant says one partway through. The AI (Opus, the strong model: a few cents
 a walkthrough) only words the steps inside one topic's written guide. With no

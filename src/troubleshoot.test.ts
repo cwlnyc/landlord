@@ -131,7 +131,7 @@ describe("walking the tenant through it", () => {
 
     const s2 = fresh();
     report(s2, "heat not working");
-    expect(to(troubleshootStep(s2, 1, null, NOON), MOM)[0]).toMatch(/couldn't walk the tenant through it just now.*Send Sam/s);
+    expect(to(troubleshootStep(s2, 1, null, NOON), MOM)[0]).toMatch(/couldn't work through .* just now.*Send Sam/s);
   });
 
   it("hands off if the tenant goes quiet, sooner when it's urgent, never at night", () => {
@@ -184,7 +184,110 @@ describe("the whole line, with a stand-in AI", () => {
   it("an AI outage hands it to the landlord instead of dropping it", async () => {
     const s = fresh();
     const r = await receive(s, MARIA, "heat not working", NOON, ai([new Error("overloaded")]));
-    expect(to(r.out, MOM).at(-1)).toMatch(/couldn't walk the tenant through it just now/);
-    expect(to(r.out, MARIA).at(-1)).toMatch(/I'll have your landlord send someone/);
+    expect(to(r.out, MOM).at(-1)).toMatch(/couldn't work through .*the AI isn't answering/);
+    expect(to(r.out, MARIA).at(-1)).toMatch(/To help the repair person: Is there no heat anywhere/);
+  });
+});
+
+describe("every problem gets worked on, not just forwarded", () => {
+  const MASON_AI = (steps: TroubleshootResult[], sort?: Ai["sort"]) => {
+    const asked: Parameters<NonNullable<Ai["troubleshoot"]>>[0][] = [];
+    const ai: Ai = { understand: null, find: sampleFind, live: true, ...(sort ? { sort } : {}), troubleshoot: async (r) => (asked.push({ ...r, turns: [...r.turns] }), steps.shift() ?? null) };
+    return { ai, asked };
+  };
+
+  it("the heat after a sink repair is its own repair, and gets its own help (with or without the AI sorting)", async () => {
+    for (const sort of [undefined, async () => ({ kind: "new" as const, id: null }), async () => { throw new Error("down"); }]) {
+      const s = fresh();
+      const { ai, asked } = MASON_AI([step("Where is it dripping from?"), step("Is the thermostat screen on?")], sort);
+      await receive(s, MARIA, "my kitchen sink is leaking", NOON, ai);
+      const { out } = await receive(s, MARIA, "my heat is not working", NOON, ai);
+      expect(s.repairs.map((r) => r.text)).toEqual(["my kitchen sink is leaking", "my heat is not working"]);
+      expect(asked[1]!.topic.id).toBe("thermostat");
+      expect(to(out, MARIA).at(-1)).toMatch(/Is the thermostat screen on\?/);
+      expect(to(out, MOM)[0]).toMatch(/New repair .*"my heat is not working"/s);
+    }
+  });
+
+  it("anything without a safe fix gets questions, then the landlord and the repair person get the findings", async () => {
+    const s = fresh();
+    const { ai, asked } = MASON_AI([
+      step("Does it stick at the top or the bottom?"),
+      { ...step("Thanks!", "needs_pro", "Bedroom door sticks at the top since it rained; the top hinge is loose."), cause: "loose top hinge", trade: "handyman" },
+    ]);
+    let r = await receive(s, MARIA, "bedroom door won't close", NOON, ai);
+    expect(asked[0]!.topic.guide).toMatch(/Do not suggest any fix/);
+    expect(to(r.out, MOM).at(-1)).toMatch(/asking Maria a few questions/);
+    r = await receive(s, MARIA, "top, the hinge wiggles", NOON, ai);
+    expect(to(r.out, MOM).at(-1)).toMatch(/here's what I found out from Maria\. Bedroom door sticks at the top.*Most likely: loose top hinge.*Send John/s);
+    r = await receive(s, MOM, "yes", NOON, ai);
+    expect(to(r.out, "+1 203 555 0302").at(-1)).toMatch(/What we know: Bedroom door sticks.*When could you go\?/);
+  });
+
+  it("the talk can change who should come and how soon", () => {
+    const s = fresh();
+    report(s, "heat not working");
+    troubleshootStep(s, 1, step("Is the thermostat on?"), NOON);
+    handleText(s, MARIA, "no and half the lights are out too", NOON);
+    troubleshootStep(s, 1, { ...step("ok", "needs_pro", "Half the home has no power."), trade: "electrician", urgent: true }, NOON);
+    expect(s.repairs[0]).toMatchObject({ trade: "electrician", urgent: true });
+  });
+
+  it("what they add later goes with that repair; thanks doesn't bother the landlord", async () => {
+    const s = fresh();
+    const { ai } = MASON_AI([step("ok", "needs_pro", "Door sticks.")], async ({ text }) => (text === "ok thanks" ? { kind: "chat", id: null } : { kind: "more", id: 1 }));
+    ai.tenantTalk = async () => ({ kind: "answer", reply: "Anytime!" });
+    await receive(s, MARIA, "bedroom door won't close", NOON, ai);
+    let r = await receive(s, MARIA, "it's the upstairs bedroom by the way", NOON, ai);
+    expect(to(r.out, MOM)[0]).toMatch(/Maria added about .*upstairs bedroom/);
+    r = await receive(s, MARIA, "ok thanks", NOON, ai);
+    expect(to(r.out, MOM)).toEqual([]);
+    expect(s.repairs).toHaveLength(1);
+  });
+
+  it("looks at photos sent along the way", async () => {
+    const s = fresh();
+    const { ai, asked } = MASON_AI([step("Can you send a photo of the thermostat?"), step("I see it's set to OFF. Slide it to HEAT?")]);
+    await receive(s, MARIA, "heat not working", NOON, ai);
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    await receive(s, MARIA, "", NOON, ai, true, undefined, ["https://x/1"], async () => [{ type: "image/jpeg", data: jpg }]);
+    expect(asked[1]!.photos).toEqual([{ type: "image/jpeg", data: jpg }]);
+  });
+
+  it("danger never goes to the AI, and says only to get out", async () => {
+    const s = fresh();
+    const { ai, asked } = MASON_AI([step("Where?")]);
+    await receive(s, MARIA, "my kitchen sink is leaking", NOON, ai);
+    const { out } = await receive(s, MARIA, "I smell gas", NOON, ai);
+    expect(asked).toHaveLength(1);
+    expect(to(out, MARIA)[0]).toMatch(/leave right away and call 911/);
+    const s2 = fresh();
+    const first = (await receive(s2, MARIA, "I smell gas", NOON, ai)).out;
+    expect(to(first, MARIA).at(-1)).not.toMatch(/photo|To help/);
+  });
+
+  it("the landlord can ask the tenant something in the middle, and hears the answer", async () => {
+    const s = fresh();
+    const { ai, asked } = MASON_AI([step("Is the thermostat screen on?"), step("Thanks. Is it set to HEAT?")]);
+    await receive(s, MARIA, "heat not working", NOON, ai);
+    let r = await receive(s, MOM, "ask maria did you change the batteries last month?", NOON, ai);
+    expect(to(r.out, MARIA)[0]).toMatch(/Mom says: "did you change the batteries last month\?"/);
+    r = await receive(s, MARIA, "no we never changed them", NOON, ai);
+    expect(to(r.out, MOM)[0]).toMatch(/Maria says: "no we never changed them"/);
+    expect(asked[1]!.turns.map((t) => t.text).join(" | ")).toMatch(/from Mom, the landlord.*batteries.*no we never/);
+    expect(to(r.out, MARIA).at(-1)).toMatch(/set to HEAT/);
+    r = await receive(s, MOM, "tell zed hi", NOON, ai);
+    expect(to(r.out, MOM)[0]).toMatch(/don't have anyone called zed/);
+  });
+
+  it("picks the right guide, and code still decides what's safe", () => {
+    const id = (t: string, trade: string | null = null) => topicFor(t, trade)?.id;
+    expect(id("fridge isn't cold")).toBe("fridge");
+    expect(id("dryer has no heat")).toBe("dryer");
+    expect(id("no hot water")).toBe("hot-water");
+    expect(id("bathtub won't drain")).toBe("drain");
+    expect(id("dishwasher won't start")).toBe("washer");
+    expect(id("dryer smells like burning")).toBeUndefined();
+    expect(id("water heater is leaking")).toBeUndefined();
   });
 });

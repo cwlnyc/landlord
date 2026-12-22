@@ -96,6 +96,8 @@ export type Repair = {
   question?: string;
   /** Set once the tenant's first answer to `question` went over. */
   answered?: boolean;
+  /** What talking with the tenant turned up, for whoever comes. */
+  findings?: string;
   /** The line walking the tenant through a simple fix first (troubleshoot.ts). */
   troubleshoot?: import("./troubleshoot.js").TroubleshootState;
   /** Times the repair person offered (ISO), when there was more than one; the tenant picks. */
@@ -115,6 +117,8 @@ export type State = {
   lastFound?: number;
   /** The last text the line sent each number, so a short answer is read in context. */
   lastSent?: Record<string, string>;
+  /** People a landlord just sent a message through the line: their next text goes back to the landlords. */
+  relay?: string[];
   /** The last few things said in conversation with someone, by number. */
   chat?: Record<string, { who: "them" | "line"; text: string }[]>;
   /** Landlords the line just asked "what kind of repair person?", by number, with the repair. */

@@ -47,8 +47,10 @@ export function followUpQuestion(problem: string, trade: string | null | undefin
 }
 
 /** The tenant's first reply: thanks, a safety step if needed, then the question and a photo ask. */
-export function intakeReply(name: string, problem: string, trade: string | null | undefined, sentPhoto: boolean): string {
+export function intakeReply(name: string, problem: string, trade: string | null | undefined, sentPhoto: boolean, danger = false): string {
   const tip = safetyTip(problem);
+  // Told to get out: nothing else to read, and no photos to go back for.
+  if (danger && tip) return `${tip} I've told your landlord, ${name}.`;
   return [
     `Got it, thanks ${name}. I've told your landlord.${tip ? ` ${tip}` : ""}`,
     "",

@@ -1,14 +1,14 @@
 import { placeOfAddress, readPlace } from "./address.js";
 import { pickVendor, readContactCard, readContactName, tradeForProblem, tradeLabel } from "./match.js";
-import { intakeReply, safetyTip } from "./intake.js";
-import { MAX_STEPS, clip, isDanger, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
+import { followUpQuestion, intakeReply, safetyTip } from "./intake.js";
+import { GENERAL, MAX_QUESTIONS, MAX_STEPS, clip, isDanger, lifeSafety, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
 import { tickUpkeep, upkeepCommand } from "./upkeep.js";
 import { isHazard, readResolved } from "./resolved.js";
 import { introduce, offerImport } from "./people.js";
 import { asksSomething } from "./talk.js";
 import { answerSetup, dropPending, listPeople, pendingFor, readAdd, startAdd, startRemove } from "./setup.js";
 import { formatOffers, formatSlot, mentionsTime, offersTime, parseOffers, parseVisitTime, pickOffer } from "./parse-time.js";
-import { isQuietHour } from "./compliance.js";
+import { isOptedOut, isQuietHour } from "./compliance.js";
 import { isRentText, landlordPaid, rentStatus, setRent, tenantRentText, tickRent } from "./rent.js";
 import type { Found, Outbound, Person, Repair, State, Unit, Vendor } from "./types.js";
 
@@ -39,7 +39,7 @@ const HOUR = 60 * MINUTE;
 // "sure", "go ahead", "sounds good", "nah", "not him".
 const YES_WORDS = ["YES", "Y", "YEP", "YUP", "YEAH", "YEA", "YA", "OK", "OKAY", "SURE", "K", "GO", "PLEASE", "PLS", "SOUNDS", "ABSOLUTELY", "DEFINITELY"];
 const NO_WORDS = ["NO", "N", "NOPE", "NAH", "DONT", "NOT"];
-export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", ...YES_WORDS, ...NO_WORDS];
+export const LANDLORD_COMMANDS = ["SEND", "LIST", "STATUS", "DONE", "CANCEL", "DROP", "FIND", "BOOKED", "HELP", "PAID", "RENT", "UPKEEP", "ADD", "REMOVE", "TENANTS", "TELL", "ASK", ...YES_WORDS, ...NO_WORDS];
 
 export function digits(phone: string): string {
   return phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -134,6 +134,8 @@ export type TextHints = {
   media?: string[];
   /** The AI can walk a tenant through a simple fix, so a new repair on the safe list starts with that. */
   canTroubleshoot?: boolean;
+  /** Which open repair a tenant's text is about, or "new": from the AI, when they have one open already. */
+  about?: number | "new";
   /** The AI read this as the tenant saying their repair is over. */
   resolved?: boolean;
 };
@@ -217,6 +219,7 @@ export function landlordFacts(state: State, from: string): string {
     `This landlord is ${landlord.name}.`,
     "Open repairs:",
     describeRepairs(state),
+    ...state.repairs.filter((r) => OPEN.includes(r.status) && r.troubleshoot?.turns.length).map((r) => `What's been said with ${unitOf(state, r).tenant.name} about #${r.id}:\n${r.troubleshoot!.turns.slice(-10).map((t) => `${t.who === "tenant" ? unitOf(state, r).tenant.name : "The line"}: "${t.text}"`).join("\n")}`),
     `Repair people the bot can text, by code: ${vendorList(state) || "(none)"}`,
     `Tenants: ${state.units.map((u) => `${u.tenant.name} (${u.address}${u.rent ? `, rent $${u.rent} due day ${u.rentDue ?? 1}` : ""})`).join("; ") || "(none)"}`,
     found ? `Latest search results (for repair #${state.lastFound}):\n${found.map((f, i) => `${i + 1}. ${f.name}`).join("\n")}` : "No search results yet.",
@@ -287,11 +290,12 @@ function isRefusal(text: string) {
 }
 
 /** Whether a tenant's text will start a new repair (not a reply, not rent). */
-export function isNewRepair(state: State, from: string, body: string): boolean {
+export function isNewRepair(state: State, from: string, body: string, about?: TextHints["about"]): boolean {
   const unit = unitFrom(state, from);
   if (!unit || landlordOf(state, from) || vendorFrom(state, from)) return false;
-  if (troubleshooting(state, unit)) return false;
   const text = body.trim();
+  if (startsNew(state, unit, text, about)) return true;
+  if (typeof about === "number" || troubleshooting(state, unit)) return false;
   if (saysResolved(state, from, text, new Date()) === true) return false;
   if (questionFor(state, unit) || intakeFor(state, unit, new Date())) return false;
   const waiting = state.repairs.find((r) => r.unitId === unit.id && r.status === "asking-tenant");
@@ -304,15 +308,58 @@ export function needOf(repair: Repair): string | null {
   return repair.trade ?? tradeForProblem(repair.text);
 }
 
+const COMPLAINT = /\b(?:no|not|isn'?t|won'?t|doesn'?t|don'?t|can'?t|stopped|broken?|leak\w*|clog\w*|dead|stuck|out|dripping|flood\w*|crack\w*|locked)\b/i;
+
+/**
+ * Whether a tenant with something open is reporting something else. "My heat
+ * isn't working" an hour after "the sink is leaking" is its own repair, never
+ * a detail of the sink. Danger always is.
+ */
+function startsNew(state: State, unit: Unit, text: string, about?: TextHints["about"]): boolean {
+  const open = openFor(state, unit);
+  if (!open || !text) return false;
+  // In the middle of working on something, danger stops that instead (troubleshootTurn).
+  if (lifeSafety(text)) return !lifeSafety(open.text) && !troubleshooting(state, unit);
+  if (about !== undefined) return about === "new";
+  const trade = tradeForProblem(text);
+  const all = state.repairs.filter((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep);
+  return !!trade && COMPLAINT.test(text) && all.every((r) => needOf(r) !== null && needOf(r) !== trade);
+}
+
+/** A tenant's open repairs, for the AI to say which one a text is about. Empty when there's nothing to sort. */
+export function toSort(state: State, from: string, body: string, now: Date): { id: number; text: string }[] {
+  const unit = unitFrom(state, from);
+  const text = body.trim();
+  if (!unit || !text || landlordOf(state, from) || vendorFrom(state, from) || isRentText(text) || lifeSafety(text)) return [];
+  if (saysResolved(state, from, text, now) === true) return [];
+  const open = state.repairs.filter((r) => r.unitId === unit.id && OPEN.includes(r.status) && !r.upkeep);
+  const waiting = open.find((r) => r.status === "asking-tenant");
+  if (waiting && (isYes(text) || isNo(text) || (waiting.offers?.length && pickOffer(waiting.offers, text, now) !== null))) return [];
+  // "yes", "it's blank": an answer to what the line just asked.
+  if ((troubleshooting(state, unit) || questionFor(state, unit)) && text.split(/\s+/).length <= 3) return [];
+  return open.map((r) => ({ id: r.id, text: r.text }));
+}
+
+/** A tenant's text. If the landlord had just messaged them through the line, the landlord hears the answer too. */
 function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: TextHints = {}): Outbound[] {
+  const key = digits(unit.tenant.phone);
+  if (!state.relay?.includes(key) || !text) return tenantText(state, unit, text, now, hints);
+  state.relay = state.relay.filter((p) => p !== key);
+  const answer = toLandlords(state, `${unit.tenant.name} says: "${text}"`);
+  const busy = hints.about === "new" || lifeSafety(text) || startsNew(state, unit, text, hints.about) || troubleshooting(state, unit) || questionFor(state, unit) || state.repairs.some((r) => r.unitId === unit.id && r.status === "asking-tenant");
+  return busy ? [...answer, ...tenantText(state, unit, text, now, hints)] : [{ to: unit.tenant.phone, body: "Thanks, I passed that on." }, ...answer];
+}
+
+function tenantText(state: State, unit: Unit, text: string, now: Date, hints: TextHints = {}): Outbound[] {
   const media = hints.media ?? [];
   // "False alarm": before anything reads it as an answer, a detail or a new repair.
-  if (hints.resolved || saysResolved(state, unit.tenant.phone, text, now) === true) return tenantResolved(state, unit, text, media);
+  if (hints.resolved || saysResolved(state, unit.tenant.phone, text, now) === true) return tenantResolved(state, unit, text, media, typeof hints.about === "number" ? hints.about : undefined);
+  const isNew = startsNew(state, unit, text, hints.about);
   // The repair person asked something: pass the answer (and any photos) on.
-  const asked = questionFor(state, unit);
+  const asked = isNew ? undefined : questionFor(state, unit);
   if (asked && (text || media.length)) return relayToVendor(state, asked, unit, text, media);
   // Walking through a simple fix together: their texts are answers to it.
-  const fixing = troubleshooting(state, unit);
+  const fixing = isNew ? undefined : troubleshooting(state, unit, hints.about);
   if (fixing && (text || media.length)) return troubleshootTurn(state, fixing, unit, text, media, now);
 
   const waiting = state.repairs.find(
@@ -334,7 +381,8 @@ function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: Te
   }
   if (isRentText(text)) return tenantRentText(state, unit, text, now);
   // Just reported something: what they send next is more about it.
-  const open = intakeFor(state, unit, now);
+  const about = state.repairs.find((r) => r.id === hints.about && r.unitId === unit.id && OPEN.includes(r.status));
+  const open = isNew ? undefined : (about ?? intakeFor(state, unit, now));
   if (open && (text || media.length)) return addDetails(state, open, unit, text, media);
   if (!text && media.length) {
     return [{ to: unit.tenant.phone, body: "Thanks for the photo. What's the problem? Text a few words and I'll tell your landlord." }];
@@ -352,7 +400,20 @@ function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: Te
     intakeLeft: 2,
   };
   state.repairs.push(repair);
-  const topic = hints.canTroubleshoot ? topicFor(text, repair.trade) : null;
+  // With the AI on, every report gets worked on with the tenant, except danger: that goes straight out.
+  const topic = hints.canTroubleshoot && !lifeSafety(text) ? (topicFor(text, repair.trade) ?? GENERAL) : null;
+  if (topic === GENERAL) {
+    const tip = safetyTip(text);
+    repair.intakeLeft = 0;
+    repair.troubleshoot = { topic: topic.id, turns: [], status: "active", lastAt: now.toISOString() };
+    return [
+      { to: unit.tenant.phone, body: `Got it, thanks ${unit.tenant.name}. I've told your landlord.${tip ? ` ${tip}` : ""} A couple of quick questions, so the right person comes ready.` },
+      ...toLandlords(
+        state,
+        `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\nI'm asking ${unit.tenant.name} a few questions to pin it down, and I'll tell you what it looks like. To send someone now instead: ${suggest(state, repair)}`,
+      ).map((o) => (media.length ? { ...o, media } : o)),
+    ];
+  }
   if (topic) {
     // Try the everyday fix first. The landlord can still send someone at once.
     repair.intakeLeft = 0;
@@ -366,7 +427,7 @@ function fromTenant(state: State, unit: Unit, text: string, now: Date, hints: Te
     ];
   }
   return [
-    { to: unit.tenant.phone, body: intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0) },
+    { to: unit.tenant.phone, body: intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0, lifeSafety(text)) },
     ...toLandlords(
       state,
       `New repair${repair.urgent ? " (sounds urgent)" : ""} at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\n${suggest(state, repair)}`,
@@ -412,8 +473,8 @@ export function tenantAsks(state: State, from: string, body: string, now: Date):
 }
 
 /** Passed to the landlord, who decides whether to close it. A tenant's word alone never does. */
-function tenantResolved(state: State, unit: Unit, text: string, media: string[]): Outbound[] {
-  const repair = openFor(state, unit);
+function tenantResolved(state: State, unit: Unit, text: string, media: string[], id?: number): Outbound[] {
+  const repair = state.repairs.find((r) => r.id === id && r.unitId === unit.id && OPEN.includes(r.status)) ?? openFor(state, unit);
   const name = unit.tenant.name;
   if (!repair) return [{ to: unit.tenant.phone, body: "No problem! Nothing's open for you right now. If something comes up, just text me." }];
   if (repair.troubleshoot?.status === "active") repair.troubleshoot.status = "stopped";
@@ -483,7 +544,7 @@ function addDetails(state: State, repair: Repair, unit: Unit, text: string, medi
   const withMedia = (o: Outbound): Outbound => (media.length ? { ...o, media } : o);
   const askPhoto = !repair.photos?.length && (repair.intakeLeft ?? 0) > 0;
   const out: Outbound[] = [
-    { to: unit.tenant.phone, body: `Thanks, that helps. I've passed it on.${askPhoto ? " A photo would help too, if you can." : ""}` },
+    { to: unit.tenant.phone, body: lifeSafety(text) ? `${safetyTip(text) ?? "Please get somewhere safe, and call 911 if anyone could be hurt."} I've told your landlord.` : `Thanks, that helps. I've passed it on.${askPhoto ? " A photo would help too, if you can." : ""}` },
     // Still waiting on the landlord's answer: ask again, so the newest text has the question.
     ...toLandlords(
       state,
@@ -705,7 +766,10 @@ function fromVendor(state: State, vendor: Vendor, raw: string, now: Date, media:
   const text = picked && idMatch ? raw.slice(idMatch[0].length) : raw;
 
   if (!repair) {
-    return [{ to: vendor.phone, body: "Thanks! There's nothing waiting on you right now." }];
+    state.relay = state.relay?.filter((p) => p !== digits(vendor.phone));
+    // "running 20 min late": nothing the line acts on, but the landlord needs to know.
+    if (/^(?:ok(?:ay)?|k|thanks?(?: you)?|thx|got it|sounds good|great|perfect|cool|will do|\W+)[\s.!]*$/i.test(text)) return [];
+    return [{ to: vendor.phone, body: "Thanks, I passed that on." }, ...toLandlords(state, `${vendor.name} says: "${text || "(sent a photo)"}"`).map((o) => (media.length ? { ...o, media } : o))];
   }
   const unit = unitOf(state, repair);
   // Whatever they say next, the tenant's answers stop going to them.
@@ -803,11 +867,34 @@ function sendTo(state: State, vendor: Vendor, repair: Repair): Outbound[] {
   return [
     {
       to: vendor.phone,
-      body: `Hi ${vendor.name}, this is the repair line for ${state.landlords[0]?.name ?? "your landlord"}. Job at ${unit.address}: "${repair.text}".${repair.details?.length ? ` ${unit.tenant.name} adds: "${repair.details.join(" / ")}".` : ""} When could you go?`,
+      body: `Hi ${vendor.name}, this is the repair line for ${state.landlords[0]?.name ?? "your landlord"}. Job at ${unit.address}: "${repair.text}".${repair.details?.length ? ` ${unit.tenant.name} adds: "${repair.details.join(" / ")}".` : ""}${repair.findings ? ` What we know: ${repair.findings}` : ""} When could you go?`,
       ...(repair.photos?.length ? { media: repair.photos } : {}),
     },
     ...toLandlords(state, `Asked ${vendor.name} about ${placeOf(state, repair)}. I'll text you when they reply.`),
-    ...(wasFixing ? [{ to: unit.tenant.phone, body: "Your landlord is sending someone, so no need to keep trying. I'll text you when they have a time." }] : []),
+    ...(wasFixing ? [{ to: unit.tenant.phone, body: repair.troubleshoot!.topic === GENERAL.id ? "Your landlord is sending someone. I'll text you when they have a time." : "Your landlord is sending someone, so no need to keep trying. I'll text you when they have a time." }] : []),
+  ];
+}
+
+/** TELL MASON I'll come by at 5: a landlord's message to someone on the line, and their answer comes back. */
+function passOn(state: State, landlord: Person, text: string, now: Date): Outbound[] {
+  const [, name = "", message = ""] = text.match(/^\S+\s+(\S+)\s*([\s\S]*)$/) ?? [];
+  const wanted = name.replace(/[^\p{L}'-]/gu, "").toUpperCase();
+  const first = (n: string) => n.split(/\s+/)[0]!.toUpperCase();
+  const unit = state.units.find((u) => first(u.tenant.name) === wanted);
+  const vendor = unit ? undefined : textable(state).find((v) => v.code === wanted || first(v.name) === wanted);
+  const who = unit?.tenant ?? vendor;
+  if (!who || !message.trim()) return [{ to: landlord.phone, body: who ? `What should I tell ${who.name}?` : `I don't have anyone called ${name || "that"}. Reply TENANTS to see who's on the line.` }];
+  if (isOptedOut(state, who.phone)) return [{ to: landlord.phone, body: `${who.name} asked not to get texts from this line, so reach them directly at ${who.phone}.` }];
+  state.relay = [...new Set([...(state.relay ?? []), digits(who.phone)])];
+  // If the line is working on something with them, it's part of that conversation.
+  const fixing = unit && troubleshooting(state, unit);
+  if (fixing) {
+    fixing.troubleshoot!.turns.push({ who: "line", text: `(from ${landlord.name}, the landlord) ${message.trim()}` });
+    fixing.troubleshoot!.lastAt = now.toISOString();
+  }
+  return [
+    { to: who.phone, body: `${landlord.name} says: "${message.trim()}"` },
+    { to: landlord.phone, body: `Sent to ${who.name}. I'll pass on what they say.` },
   ];
 }
 
@@ -855,6 +942,7 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
   if (command === "ADD") return startAdd(state, landlord, rest.join(" "));
   if (command === "REMOVE") return startRemove(state, landlord, rest.join(" "));
   if (command === "TENANTS") return reply(listPeople(state));
+  if (command === "TELL" || command === "ASK") return passOn(state, landlord, text, now);
 
   if (state.pendingContact && !LANDLORD_COMMANDS.includes(command)) {
     const { name, phone } = state.pendingContact;
@@ -960,8 +1048,11 @@ function fromLandlord(state: State, landlord: Person, text: string, now: Date): 
 /* ------------------------- fixing it together ------------------------- */
 
 /** The repair this tenant is walking through with the line right now. */
-function troubleshooting(state: State, unit: Unit): Repair | undefined {
-  return state.repairs.find((r) => r.unitId === unit.id && r.status === "new" && r.troubleshoot?.status === "active");
+function troubleshooting(state: State, unit: Unit, about?: TextHints["about"]): Repair | undefined {
+  const active = state.repairs.filter((r) => r.unitId === unit.id && r.status === "new" && r.troubleshoot?.status === "active");
+  if (typeof about === "number") return active.find((r) => r.id === about);
+  // Two going at once: the one the line texted about last.
+  return active.sort((a, b) => b.troubleshoot!.lastAt.localeCompare(a.troubleshoot!.lastAt) || b.id - a.id)[0];
 }
 
 /**
@@ -969,21 +1060,29 @@ function troubleshooting(state: State, unit: Unit): Repair | undefined {
  * undefined. The caller asks the AI, then passes its answer to `troubleshootStep`.
  */
 export function awaitingTroubleshoot(state: State, from: string):
-  | { repairId: number; name: string; problem: string; topic: NonNullable<ReturnType<typeof topicById>>; turns: NonNullable<Repair["troubleshoot"]>["turns"] }
+  | { repairId: number; name: string; problem: string; topic: NonNullable<ReturnType<typeof topicById>>; turns: NonNullable<Repair["troubleshoot"]>["turns"]; before: string[] }
   | undefined {
   const unit = unitFrom(state, from);
-  const repair = unit && troubleshooting(state, unit);
+  // Whichever is waiting on the line's next text; the other one waits on the tenant.
+  const repair = unit && state.repairs.filter((r) => r.unitId === unit.id && r.status === "new" && r.troubleshoot?.status === "active" && r.troubleshoot.turns.at(-1)?.who !== "line").at(-1);
   const tr = repair?.troubleshoot;
   const topic = tr && topicById(tr.topic);
   if (!repair || !tr || !topic) return undefined;
   if (tr.turns.length && tr.turns[tr.turns.length - 1]!.who !== "tenant") return undefined;
-  return { repairId: repair.id, name: unit!.tenant.name, problem: repair.text, topic, turns: tr.turns };
+  return { repairId: repair.id, name: unit!.tenant.name, problem: repair.text, topic, turns: tr.turns, before: state.repairs.filter((r) => r.unitId === repair.unitId && r.status === "done").slice(-3).map((r) => r.findings ?? r.text) };
 }
+
+/** Whether the line is in the middle of working on something with this tenant. */
+export const awaitingOrActive = (state: State, from: string): boolean => {
+  const unit = unitFrom(state, from);
+  return !!unit && !!troubleshooting(state, unit);
+};
 
 /** A tenant's text during a walkthrough: danger stops it at once; anything else waits for the line's next step. */
 function troubleshootTurn(state: State, repair: Repair, unit: Unit, text: string, media: string[], now: Date): Outbound[] {
   if (media.length) repair.photos = [...(repair.photos ?? []), ...media];
-  if (isDanger(text)) return stopUnsafe(state, repair, text);
+  // Questions only: a leak is what they're about, not a reason to stop. With steps to try, any danger is.
+  if (repair.troubleshoot!.topic === GENERAL.id ? lifeSafety(text) : isDanger(text)) return stopUnsafe(state, repair, text);
   repair.troubleshoot!.turns.push({ who: "tenant", text: text || "(sent a photo)" });
   repair.troubleshoot!.lastAt = now.toISOString();
   return [];
@@ -993,18 +1092,32 @@ function stopUnsafe(state: State, repair: Repair, said: string): Outbound[] {
   const unit = unitOf(state, repair);
   repair.troubleshoot!.status = "stopped";
   repair.urgent = true;
+  repair.details = [...(repair.details ?? []), said]; // whoever comes hears it too
   return [
     { to: unit.tenant.phone, body: `${safetyTip(said) ?? "Please stop and stay safe; don't try anything else."} I've told your landlord this is urgent.` },
     ...toLandlords(state, `Stopped the walkthrough at ${placeOf(state, repair)}: ${unit.tenant.name} says "${said}". This sounds urgent.\n${suggest(state, repair)}`),
   ];
 }
 
-function handOff(state: State, repair: Repair, why: string): Outbound[] {
+function handOff(state: State, repair: Repair, why: string, cause?: string | null): Outbound[] {
+  const unit = unitOf(state, repair);
+  const asked = repair.troubleshoot!.topic === GENERAL.id;
+  repair.troubleshoot!.status = "pro";
+  repair.intakeLeft = 2; // what they send next still belongs to this
+  return [
+    { to: unit.tenant.phone, body: asked ? `Thanks ${unit.tenant.name}, that helps. I've passed it all to your landlord, and I'll text you when there's a time.` : `Thanks for trying that, ${unit.tenant.name}. I'll have your landlord send someone.` },
+    ...toLandlords(state, `${placeOf(state, repair)}: ${why}. It ${asked ? "needs" : "still needs"} a repair person.${cause ? `\nMost likely: ${cause}. They'll need to confirm it.` : ""}\n${suggest(state, repair)}`),
+  ];
+}
+
+/** The AI couldn't be reached before it asked anything: the fixed question instead, so the tenant still gets asked something useful. */
+function askPlainly(state: State, repair: Repair): Outbound[] {
   const unit = unitOf(state, repair);
   repair.troubleshoot!.status = "pro";
+  repair.intakeLeft = 2;
   return [
-    { to: unit.tenant.phone, body: `Thanks for trying that, ${unit.tenant.name}. I'll have your landlord send someone.` },
-    ...toLandlords(state, `${placeOf(state, repair)}: ${why}. It still needs a repair person.\n${suggest(state, repair)}`),
+    { to: unit.tenant.phone, body: `To help the repair person: ${followUpQuestion(repair.text, needOf(repair))}${repair.photos?.length ? "" : " A photo or short video helps too. You can send it right here."}` },
+    ...toLandlords(state, `I couldn't work through ${placeOf(state, repair)} with ${unit.tenant.name} just now (the AI isn't answering), so I asked them for the details and I'll pass those on.\n${suggest(state, repair)}`),
   ];
 }
 
@@ -1020,10 +1133,17 @@ export function troubleshootStep(state: State, repairId: number, step: Troublesh
   const summary = clip(step?.summary ?? "", 220);
   // Unsafe wins over everything else, even a reply that came back empty.
   if (step?.status === "unsafe") return stopUnsafe(state, repair, tr.turns.filter((t) => t.who === "tenant").pop()?.text ?? repair.text);
-  if (!step || !step.reply.trim()) return handOff(state, repair, "I couldn't walk the tenant through it just now");
   const steps = tr.turns.filter((t) => t.who === "line").length;
-  if (step.status === "needs_pro" || (step.status === "continue" && steps >= MAX_STEPS)) {
-    return handOff(state, repair, `${unit.tenant.name} and I tried the quick fixes${summary ? ` (${summary.replace(/[.\s]+$/, "")})` : ""}`);
+  const general = tr.topic === GENERAL.id;
+  const cause = clip(step?.cause ?? "", 120).replace(/[.\s]+$/, "") || null;
+  if (summary) repair.findings = `${summary}${cause ? ` Possibly ${cause}.` : ""}`;
+  if (step?.urgent) repair.urgent = true;
+  const trade = step?.trade ? tradeLabel(step.trade) : null;
+  if (trade) repair.trade = trade;
+  if (!step || (!step.reply.trim() && step.status === "continue")) return steps ? handOff(state, repair, `I couldn't finish working through it with ${unit.tenant.name} just now${repair.findings ? `. So far: ${repair.findings.replace(/[.\s]+$/, "")}` : ""}`) : askPlainly(state, repair);
+  if (step.status === "needs_pro" || (step.status === "continue" && steps >= (general ? MAX_QUESTIONS : MAX_STEPS))) {
+    if (general) return handOff(state, repair, summary ? `here's what I found out from ${unit.tenant.name}. ${summary.replace(/[.\s]+$/, "")}` : `I asked ${unit.tenant.name} about it: "${tr.turns.filter((t) => t.who === "tenant").map((t) => t.text).join(" / ").slice(0, 300) || repair.text}"`, cause);
+    return handOff(state, repair, `${unit.tenant.name} and I tried the quick fixes${summary ? ` (${summary.replace(/[.\s]+$/, "")})` : ""}`, cause);
   }
   const reply = clip(step.reply, 480);
   tr.turns.push({ who: "line", text: reply });
@@ -1269,7 +1389,7 @@ function booked(state: State, landlord: Person, args: string, now: Date): Outbou
 function describe(state: State, r: Repair): string {
   const unit = unitOf(state, r);
   const who = vendorOf(state, r)?.name;
-  const where = `${placeOf(state, r)}: "${r.text}"`;
+  const where = `${placeOf(state, r)}: "${r.text}"${r.findings ? ` (${r.findings})` : ""}`;
   switch (r.status) {
     case "new":
       return r.suggested

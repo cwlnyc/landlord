@@ -34,6 +34,8 @@ export function isPlainCommand(text: string): boolean {
       return /^\S+ \S+(?: #?\d+)?(?: instead)?[.!]?$/i.test(t);
     case "LIST": case "STATUS": case "TENANTS": case "HELP": case "DONE": case "DROP": case "CANCEL":
       return ids;
+    case "TELL": case "ASK":
+      return rest.length > 1 && !/^(?:him|her|them|the|my|me|everyone|everybody|all)$/i.test(rest[0]!);
     case "REMOVE":
       return rest.length > 0 && rest.length <= 2;
     case "FIND":
@@ -54,14 +56,15 @@ ADD MANY PEOPLE: send several contact cards, a photo of a list or lease, or type
 ADD ANOTHER LANDLORD: add landlord, their name and number. They get every update too.
 SEE WHO'S ON THE LINE: ask for the tenants list. REMOVE SOMEONE: remove and their first name.
 CHANGE SOMEONE'S NUMBER: remove them, then add them again with the new number. A repair person's contact can just be shared again under the new number, then remove the old one.
-WHEN A TENANT REPORTS A REPAIR: tenants just text the problem to this number. The line may walk them through a simple safe fix first, then asks the landlord whether to send a saved repair person or search for one. After a yes it texts the repair person, gets a time, checks the tenant will be home, confirms with everyone, reminds them the day before, and asks afterwards if it got fixed.
+WHEN A TENANT REPORTS A REPAIR: tenants just text the problem to this number. The line tells the landlord right away, then works on it with the tenant: simple safe checks for common things (heat, power, hot water, drains, toilets, appliances, smoke detectors), or a few questions for anything else. If it's fixed, the landlord hears that and nobody needs to come. If not, the landlord gets what was found, what it most likely is, and who to send, and the repair person gets those details too. After a yes it texts the repair person, gets a time, checks the tenant will be home, confirms with everyone, reminds them the day before, and asks afterwards if it got fixed.
 PICK SOMEONE ELSE: say who to send instead. FIND SOMEONE NEW: ask it to find a plumber (or any trade), with a town if needed, while a repair is open. It lists up to 3 to call; the line never texts them. After calling, say which one and when, like: booked 1 tomorrow 9am.
 CLOSE A REPAIR: say it's done, or to drop it, with the repair's number if there are several. Dropping one tells a booked repair person not to come. Never text only the word stop or cancel: phone carriers treat that as turning off all texts.
 RENT: set it with rent, first name, amount and due day, like: rent Maria 1450 due 1. The line reminds the tenant and tracks it. Say when it's paid, or forward the bank's payment alert. It never collects or moves money.
+SEND SOMEONE A MESSAGE: say tell or ask, their first name and the message, like: tell Maria I'll stop by at 5. Their answer comes back to the landlords. This also works in the middle of a repair, like: ask Maria if the thermostat screen is on.
 LANGUAGES: say Maria speaks Spanish and the line translates both ways.
 UPKEEP: ask about upkeep for reminders such as furnace service, smoke detectors and gutters.
 TEXTS STOPPED: anyone can text STOP to get no more texts and START to come back. Automatic texts wait between 9pm and 8am.
-NOT POSSIBLE YET: passing a landlord's own message on to a tenant or repair person, two tenants in one home, calls, collecting rent, moving a confirmed visit (text the person directly for these).`;
+NOT POSSIBLE YET: two tenants in one home, calls, collecting rent, moving a confirmed visit (text the person directly for these).`;
 
 /** Everything the landlord may ask about, plus the last few things said. */
 export function landlordContext(state: State, from: string): string {

@@ -12,10 +12,11 @@ type Trade = { label: string; aliases: string[]; problems?: RegExp };
 const TRADES: Trade[] = [
   // Before HVAC, so "water heater" isn't read as "heater".
   { label: "plumber", aliases: ["plumber", "plumbing"], problems: /\b(water heater|hot water|no water|water|waters|leak\w*|sink|toilet|drain\w*|clog\w*|pipes?|faucet|shower|tub|sewer|backed up|drip\w*|flood\w*)\b/ },
+  // Before HVAC, so "fridge isn't cold" and "dryer has no heat" aren't the heating.
+  { label: "appliance", aliases: ["appliance", "appliances"], problems: /\b(fridge|refrigerator|washer|dryer|stove|oven|dishwasher|microwave)\b/ },
   { label: "HVAC", aliases: ["hvac", "heating", "furnace", "boiler", "ac", "cooling"], problems: /\b(heat|heater|heating|furnace|boiler|radiators?|thermostat|a\/?c|air ?condition\w*|cold)\b/ },
   { label: "electrician", aliases: ["electrician", "electric", "electrical"], problems: /\b(outlets?|power|breakers?|spark\w*|electric\w*|switch\w*|wiring|lights?)\b/ },
   { label: "roofer", aliases: ["roofer", "roofing", "roof"], problems: /\b(roof\w*|gutters?|shingles?)\b/ },
-  { label: "appliance", aliases: ["appliance", "appliances"], problems: /\b(fridge|refrigerator|washer|dryer|stove|oven|dishwasher|microwave)\b/ },
   { label: "locksmith", aliases: ["locksmith"], problems: /\b(locked out|locks?|keys?)\b/ },
   { label: "cleaning", aliases: ["cleaning", "cleaner", "cleaners", "cleaner's"] },
   { label: "handyman", aliases: ["handyman", "handy", "maintenance"] },

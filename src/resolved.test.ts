@@ -87,7 +87,7 @@ describe("a tenant says false alarm", () => {
 
   it("the AI reads the less obvious ones; when it says no, or fails, it's a detail", async () => {
     const asked: string[] = [];
-    const ai = (resolved: Ai["resolved"]): Ai => ({ understand: null, live: true, find: async () => [], resolved });
+    const ai = (over: (t: string) => Promise<boolean>): Ai => ({ understand: null, live: true, find: async () => [], sort: async ({ text }) => ({ kind: (await over(text)) ? "over" : "more", id: 1 }) });
     const s = fresh();
     say(s, MARIA, "kitchen sink is leaking");
     let r = await receive(s, MARIA, "it's under the cabinet", NOON, ai(async (t) => (asked.push(t), false)));

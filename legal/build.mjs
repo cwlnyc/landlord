@@ -91,7 +91,7 @@ const pages = {
 <h2>Who we share it with</h2>
 <ul>
 <li><strong>The landlord</strong> who added you sees the messages and records about their rentals.</li>
-<li><strong>Service providers</strong> that run the service for us, only as needed: Twilio (sends and receives the texts), Anthropic (its AI reads the wording of some messages so the service understands normal replies), Cloudflare (web hosting), and our hosting provider. Each is bound by its own terms and privacy commitments.</li>
+<li><strong>Service providers</strong> that run the service for us, only as needed: Twilio (sends and receives the texts), Anthropic (its AI reads messages, photos and lists people send, to understand them, help work out repairs and answer questions), Cloudflare (web hosting), and our hosting provider. Each is bound by its own terms and privacy commitments.</li>
 <li><strong>When required by law</strong>, such as a valid court order.</li>
 </ul>
 <p><strong>We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</strong> No mobile information will be shared with third parties or affiliates for marketing or promotional purposes. Text messaging originator opt-in data and consent will not be shared with any third parties, except the service providers above, who use it only to deliver the service.</p>
