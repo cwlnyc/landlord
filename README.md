@@ -401,6 +401,7 @@ src/live.ts        the real line: Twilio webhook in, real texts out, reminders e
 src/twilio.ts      signature check, reading a text (and shared contact cards), sending, setting the webhook
 src/tunnel.ts      starts a Cloudflare quick tunnel and reads its address
 src/check.ts       npm run check: what's wrong before a live test
+src/trace.ts       npm run trace: what happened to the last texts, from Twilio's side
 src/compliance.ts  STOP/START/HELP, first-text welcome, quiet hours, consent records
 legal/             privacy policy, terms, SMS terms, opt-in page; npm run legal(:publish)
 src/parse-time.ts  reads "tue 9am" style times; returns null rather than guess
