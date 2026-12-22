@@ -449,10 +449,10 @@ function tenantText(state: State, unit: Unit, text: string, now: Date, hints: Te
     ];
   }
   return [
-    { to: unit.tenant.phone, body: told(intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0, lifeSafety(text))) },
+    { to: unit.tenant.phone, body: told(intakeReply(unit.tenant.name, text, needOf(repair), media.length > 0, lifeSafety(text))), ...(lifeSafety(text) ? { safety: true } : {}) },
     ...toLandlords(
       state,
-      `New repair at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\n${suggest(state, repair)}`,
+      `New repair at ${unit.address} (#${repair.id}), from ${unit.tenant.name}:\n"${text}"\n\n${level === "emergency" ? `Call ${unit.tenant.name} now: ${unit.tenant.phone}. I told them to get safe and call 911.${needOf(repair) ? ` Once everyone is safe: ${suggest(state, repair)}` : " Once everyone is safe, text me who to send."}` : suggest(state, repair)}`,
       level,
     ).map((o) => (media.length ? { ...o, media } : o)),
   ];
@@ -571,7 +571,7 @@ function addDetails(state: State, repair: Repair, unit: Unit, text: string, medi
   const withMedia = (o: Outbound): Outbound => (media.length ? { ...o, media } : o);
   const askPhoto = !repair.photos?.length && (repair.intakeLeft ?? 0) > 0;
   const out: Outbound[] = [
-    { to: unit.tenant.phone, body: lifeSafety(text) ? `${safetyTip(text) ?? "Please get somewhere safe, and call 911 if anyone could be hurt."} I've told your landlord.` : `Thanks, that helps. I've passed it on.${askPhoto ? " A photo would help too, if you can." : ""}` },
+    { to: unit.tenant.phone, body: lifeSafety(text) ? `${safetyTip(text) ?? "Please get somewhere safe, and call 911 if anyone could be hurt."} I've told your landlord.` : `Thanks, that helps. I've passed it on.${askPhoto ? " A photo would help too, if you can." : ""}`, ...(lifeSafety(text) ? { safety: true } : {}) },
     // Still waiting on the landlord's answer: ask again, so the newest text has the question.
     ...toLandlords(
       state,
@@ -1145,7 +1145,7 @@ function stopUnsafe(state: State, repair: Repair, said: string, now: Date): Outb
   repair.urgent = true;
   repair.details = [...(repair.details ?? []), said]; // whoever comes hears it too
   return [
-    { to: unit.tenant.phone, body: `${safetyTip(said) ?? "Please stop and stay safe; don't try anything else."} I've told your landlord this is urgent.` },
+    { to: unit.tenant.phone, body: `${safetyTip(said) ?? "Please stop and stay safe; don't try anything else."} I've told your landlord this is urgent.`, safety: true },
     ...toLandlords(state, `Stopped the walkthrough at ${placeOf(state, repair)}: ${unit.tenant.name} says "${said}". This sounds urgent.\n${suggest(state, repair)}`, "emergency"),
   ];
 }

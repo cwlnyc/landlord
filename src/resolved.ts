@@ -20,4 +20,4 @@ export function readResolved(text: string): "alarm" | "fixed" | "ask" {
 
 /** Someone could be hurt (gas, smoke, sparks), unlike a leak, which only does damage. "False alarm" about one of these gets a phone call first. */
 export const isHazard = (text: string) =>
-  /\b(?:gas|carbon monoxide|co (?:alarm|detector)|smok\w*|fire|flames?|burn\w*|spark\w*|shock\w*|electrocut\w*|explo\w*|sewage|dizzy|headache|unconscious)\b/i.test(text);
+  /\b(?:gas+|carbon monoxide|co (?:alarm|detector)|smok\w*|fire|flames?|burn\w*|spark\w*|shock\w*|electrocut\w*|explo\w*|sewage|dizzy|headache|unconscious)\b/i.test(text);

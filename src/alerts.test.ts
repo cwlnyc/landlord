@@ -134,3 +134,32 @@ describe("how fast the landlord hears", () => {
     expect((await run([["the heater makes a small noise sometimes", 0]]))[0]).toBe("AI triage");
   });
 });
+
+describe("a danger text never waits and never gets silence", () => {
+  const stuck = () => new Promise<never>(() => {}); // an AI that never answers
+  const hung = { understand: stuck, live: true, find: stuck, sort: stuck, triage: stuck, tenantTalk: stuck, talk: stuck, stops: stuck, troubleshoot: stuck } as unknown as Ai;
+  const gas = (s: State, from = MARIA, text = "I smell gas") => receive(s, from, text, DAY, hung, true).then((r) => r.out);
+  it("goes out even if the AI never answers", async () => {
+    for (const text of ["I smell gas", "i smel gass", "theres smoke in the kitchen", "the outlet is sparking"]) {
+      const out = await gas(fresh(), MARIA, text);
+      expect(to(out, MARIA)[0]).toMatch(/911/);
+      expect(to(out, MOM)[0]).toMatch(/^EMERGENCY[\s\S]*Call Maria now: \+1 203 555 0201/);
+    }
+  });
+  it("reaches someone who opted out earlier, with only the safety step", async () => {
+    const s = fresh();
+    s.optedOut = ["2035550201"];
+    expect(to(await gas(s), MARIA)).toEqual([expect.stringMatching(/leave right away and call 911/)]);
+    expect(to(await say(s, MARIA, "bedroom door won't close", after(DAY, 5)), MARIA)).toEqual([]);
+  });
+  it("never claims the landlord was told when none can be", async () => {
+    const s = fresh();
+    s.optedOut = ["2035550101", "2035550102"];
+    expect(to(await gas(s), MARIA)[0]).toMatch(/can't reach your landlord by text, so please call them yourself/);
+    s.optedOut = ["2035550101"]; // Dad still can
+    expect(to(await gas(s, "+1 860 555 0202"), "+1 860 555 0202")[0]).toMatch(/I've told your landlord/);
+  });
+  it("answers a landlord who says it, too", async () => {
+    expect(to(await gas(fresh(), MOM), MOM)[0]).toMatch(/leave right away and call 911.*call them right now/);
+  });
+});

@@ -14,7 +14,7 @@ export function safetyTip(problem: string): string | null {
   if (/\b(carbon monoxide|co alarm|co detector)\b/.test(t)) {
     return "If the CO alarm is going off, get everyone outside now and call 911.";
   }
-  if (/\bgas\b/.test(t) && /\b(smell\w*|leak\w*|odou?r)\b/.test(t)) {
+  if (/\bgas+\b/.test(t) && /\b(smel\w*|stink\w*|leak\w*|odou?r)\b/.test(t)) {
     return "If you smell gas, leave right away and call 911 or the gas company from outside. Don't flip switches.";
   }
   if (/\b(smoke|fire|spark\w*|burning)\b/.test(t)) {

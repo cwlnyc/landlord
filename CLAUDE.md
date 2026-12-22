@@ -24,3 +24,4 @@ See README.md for what this is and how to run it. Rules that matter when changin
 - Never just forward a tenant's problem while the AI is on: every report starts a `troubleshoot` (a guide or `GENERAL`), and a different problem is always its own repair (`startsNew`).
 - Only landlords who texted CALLS ON are ever phoned (`src/alerts.ts`), never tenants or repair people: automated calls need consent. Anything about an emergency or urgent repair must carry its `level`, or it can be held until 8am.
 - The brand name goes on a text that starts a conversation with a tenant or repair person (nothing either way in 12 hours), not on replies. The registered samples are all openers, so keep it there.
+- A text that reports danger (`lifeSafety`) is answered by code alone: no AI call may run before it, it skips the queue, and it goes out even to someone who opted out. Never tell a tenant their landlord was told unless one can be (`noFalseComfort`).

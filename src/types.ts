@@ -178,4 +178,6 @@ export type Outbound = {
   media?: string[];
   /** How much it matters to a landlord (alerts.ts). Nothing means it can wait. */
   level?: import("./alerts.js").Level;
+  /** The answer to someone reporting danger: goes out even if they had opted out. */
+  safety?: boolean;
 };

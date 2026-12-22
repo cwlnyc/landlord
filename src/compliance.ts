@@ -92,6 +92,13 @@ export function welcomeText(state: State, phone: string): string | null {
 /** The registered brand name (Twilio A2P), as the texts say it. */
 export const BRAND = "Landlord Line";
 
+/** "I've told your landlord" has to be true. If every landlord turned texts off, say so instead: someone could be waiting on help that isn't coming. */
+function noFalseComfort(state: State, o: Outbound): Outbound {
+  if (whoIs(state, o.to)?.role === "landlord" || !state.landlords.every((l) => isOptedOut(state, l.phone))) return o;
+  const body = o.body.replace(/I've (?:told your landlord|let your landlord know|passed it all to your landlord|passed it on)(?: this is urgent)?/g, "I can't reach your landlord by text, so please call them yourself");
+  return body === o.body ? o : { ...o, body };
+}
+
 /** Whether they've texted with the line in the last few hours, so they know who this is. */
 function inConversation(state: State, phone: string, now: Date): boolean {
   const last = state.lastTalk?.[digits(phone)];
@@ -102,9 +109,14 @@ export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbo
   const welcomed = new Set(state.welcomed ?? []);
   const ready: Outbound[] = [];
   const offers: Outbound[] = [];
-  for (const o of out) {
+  for (const raw of out) {
+    const o = noFalseComfort(state, raw);
     const d = digits(o.to);
-    if (isOptedOut(state, o.to)) continue;
+    if (isOptedOut(state, o.to)) {
+      // Someone who opted out but just told us they smell gas still gets the safety step, and nothing else.
+      if (o.safety) ready.push(noFalseComfort(state, o));
+      continue;
+    }
     if (holdForMorning(state, o, now)) {
       state.held = [...(state.held ?? []), o];
       continue;

@@ -86,7 +86,8 @@ const FALLBACK = {
 
 export function makeAi(apiKey = process.env.ANTHROPIC_API_KEY, log: (line: string) => void = console.log): Ai {
   if (!apiKey) return { understand: null, find: sampleFind, live: false };
-  const client = new Anthropic({ apiKey });
+  // Someone is waiting for a text: give up on a stuck call quickly and carry on without it.
+  const client = new Anthropic({ apiKey, timeout: 15_000, maxRetries: 1 });
   const router = new ModelRouter({ log });
   return {
     understand: claudeUnderstand(client, router),
@@ -430,7 +431,7 @@ function claudeTroubleshoot(client: Anthropic, router: ModelRouter): Troubleshoo
           ],
         },
       ],
-    });
+    }, { timeout: 40_000 });
     router.add(costOf(FIXER, response.usage));
     return response.stop_reason === "refusal" ? null : response.parsed_output;
   };
@@ -590,7 +591,7 @@ async function search(
       messages,
       // The search filters its results in a sandbox; a resumed turn has to go back to the same one.
       ...(container ? { container } : {}),
-    });
+    }, { timeout: 180_000 });
     container = response.container?.id ?? container;
     // A search that failed comes back inside a normal reply, not as an error.
     for (const b of response.content) {

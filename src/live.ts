@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { makeAi } from "./ai.js";
 import { dueCalls } from "./alerts.js";
 import { digits, tick } from "./engine.js";
+import { safetyTip } from "./intake.js";
 import { lifeSafety } from "./troubleshoot.js";
 import { prepareOutbound } from "./compliance.js";
 import { receive } from "./interpret.js";
@@ -104,7 +105,11 @@ async function deliverTo(out: Outbound[], since?: number) {
       continue;
     }
     try {
-      await sendSms(cfg, o.to, o.body, o.media);
+      await sendSms(cfg, o.to, o.body, o.media).catch(async (error) => {
+        if (/refused/.test(String(error))) throw error; // Twilio said no: asking again won't help
+        await new Promise((r) => setTimeout(r, 1000));
+        await sendSms(cfg, o.to, o.body, o.media);
+      });
       console.log(`-> ${o.to}: ${o.body.split("\n")[0]}${o.media?.length ? ` [+${o.media.length} photo]` : ""}${since ? `  (${((Date.now() - since) / 1000).toFixed(1)}s)` : ""}`);
     } catch (error) {
       console.error(String(error));
@@ -125,6 +130,17 @@ function whyNoLandlord(from: string, out: Outbound[]) {
     else if (state.held?.some((o) => digits(o.to) === d)) console.log(`   ${l.name} is told at 8am (nothing urgent, and calls are on).`);
     else console.log(`   ${l.name} isn't told about this one: it's part of a conversation that's still going.`);
   }
+}
+
+/** Handling a danger text broke: the safety step and the landlords' alert still go out, with nothing clever in between. */
+async function lastResort(from: string, text: string, error: unknown) {
+  console.error("Failed on a danger text, sending the basics:", error);
+  const who = state.units.find((u) => digits(u.tenant.phone) === digits(from));
+  if (!who) return;
+  await deliver([
+    { to: from, body: `${safetyTip(text) ?? "Get everyone somewhere safe."} Call 911 now if anyone could be hurt.` },
+    ...state.landlords.filter((l) => !state.optedOut?.includes(digits(l.phone))).map((l) => ({ to: l.phone, body: `EMERGENCY at ${who.address}: ${who.tenant.name} says "${text}". Call them at ${who.tenant.phone}.`, level: "emergency" as const })),
+  ]);
 }
 
 /** Calls landlords about emergencies nobody has answered yet. */
@@ -179,7 +195,7 @@ const server = createServer(async (req, res) => {
   const since = Date.now();
   const { from, text, media, files } = await readInbound(cfg, params);
   // Danger never waits in line behind a web search. It needs no AI, so it can't get tangled with one.
-  const inTurn = lifeSafety(text) ? (job: () => Promise<void>) => job().catch((error) => console.error("Failed:", error)) : serial;
+  const inTurn = lifeSafety(text) ? (job: () => Promise<void>) => job().catch((error) => lastResort(from, text, error)) : serial;
   await inTurn(async () => {
     console.log(`<- ${from}: ${text.split("\n")[0]}${media.length ? ` [+${media.length} photo]` : ""}`);
     // "Looking for plumbers now" goes out as a real text before the search ends.

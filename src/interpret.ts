@@ -2,7 +2,9 @@ import type { Ai } from "./ai.js";
 import { landlordAnswered } from "./alerts.js";
 import { asksToStop, handleKeyword, optOut, prepareOutbound } from "./compliance.js";
 import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, awaitingOrActive, complainsAgain, plainlyUrgent, toSort, searchFromTown, searchFromYes, showFound, tenantAsks, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { safetyTip } from "./intake.js";
 import { tradeForProblem } from "./match.js";
+import { lifeSafety } from "./troubleshoot.js";
 import type { Photo } from "./troubleshoot.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
 import { offerImport } from "./people.js";
@@ -199,6 +201,11 @@ async function respond(
     }
   }
 
+  // Danger from a landlord's own phone: the safety step, at once, never the AI's words.
+  if (isLandlord && lifeSafety(text) && !isPlainCommand(text)) {
+    return { out: [{ to: from, body: `${safetyTip(text) ?? "Get everyone somewhere safe, and call 911 if anyone could be hurt."} If this is about a tenant, call them right now and tell them the same.`, level: "emergency" }] };
+  }
+
   // Anything that isn't plainly a command: the AI picks the one they mean, or just answers.
   if (isLandlord && ai.talk && text && !search && !booking && !isPlainCommand(text) && (!state.pendingContact || asksSomething(text))) {
     const context = landlordContext(state, from);
@@ -274,7 +281,7 @@ async function respond(
   // when the words don't say ("half the apartment went dark").
   let hints: TextHints = { media };
   // What the words already settle doesn't wait: the landlord should hear "no heat" in seconds.
-  const plain = tradeForProblem(text) !== null && plainlyUrgent(text);
+  const plain = lifeSafety(text) || (tradeForProblem(text) !== null && plainlyUrgent(text));
   if (plain) hints = { media, urgent: true };
   else if (!resolved && ai.triage && text && isNewRepair(state, from, text, about)) {
     try {
