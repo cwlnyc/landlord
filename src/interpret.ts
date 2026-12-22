@@ -1,6 +1,6 @@
 import type { Ai } from "./ai.js";
 import { handleKeyword, prepareOutbound } from "./compliance.js";
-import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
+import { LANDLORD_COMMANDS, type TextHints, awaitingTroubleshoot, troubleshootStep, bookingFromReply, handleText, isNewRepair, needsHelp, planFind, searchFromTown, searchFromYes, showFound, digits, sameReply, usableReply, placeOf } from "./engine.js";
 import { tradeForProblem } from "./match.js";
 import { bankAlert, notYetReply, paidFromReply, rentFromWords } from "./rent.js";
 import { languageFromWords, translateIn, translateOut } from "./translate.js";
@@ -109,7 +109,7 @@ async function respond(
   if (booking) text = booking;
 
   // "Search for plumbers near Naugatuck?": a yes runs the search.
-  const search = booking ? null : searchFromYes(state, from, text);
+  const search = booking ? null : (searchFromTown(state, from, text) ?? searchFromYes(state, from, text));
   if (search) text = search;
 
   const help = search || booking || !text ? null : needsHelp(state, from, text, now);

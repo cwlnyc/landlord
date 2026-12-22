@@ -12,6 +12,8 @@ export type Unit = {
   address: string;
   /** Where to search for repair people. Read from the address if missing. */
   town?: string;
+  /** The state, spelled out, if the landlord named it. */
+  state?: string;
   tenant: Person;
   /** Monthly rent in dollars. No rent, no reminders for this unit. */
   rent?: number;
@@ -115,6 +117,8 @@ export type State = {
   lastSent?: Record<string, string>;
   /** Landlords the line just asked "what kind of repair person?", by number, with the repair. */
   pendingFind?: Record<string, number>;
+  /** Asked "what town is it in?" before a search: landlord number -> what to search for once they answer. */
+  pendingTown?: Record<string, { repairId: number; trade: string }>;
   /** Landlords the line asked who they booked (after a search, or a call-back). */
   pendingBook?: Record<string, { repairId: number; code?: string }>;
   /** Landlords asked whether a tenant's rent came in, by number, with the unit. */

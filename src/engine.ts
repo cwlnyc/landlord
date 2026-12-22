@@ -1,3 +1,4 @@
+import { placeOfAddress, readPlace } from "./address.js";
 import { pickVendor, readContactCard, readContactName, tradeForProblem, tradeLabel } from "./match.js";
 import { intakeReply, safetyTip } from "./intake.js";
 import { MAX_STEPS, clip, isDanger, topicById, topicFor, type TroubleshootResult } from "./troubleshoot.js";
@@ -69,7 +70,7 @@ export function placeOf(state: State, repairOrId: Repair | number): string {
 }
 
 export function townOf(unit: Unit): string {
-  return unit.town ?? unit.address.split(",")[1]?.trim() ?? "";
+  return unit.town ?? placeOfAddress(unit.address).town;
 }
 
 function vendorOf(state: State, repair: Repair): Vendor | undefined {
@@ -453,12 +454,12 @@ function suggest(state: State, repair: Repair): string {
     // Nobody saved fits: the next step is a search, one "yes" away.
     repair.suggested = SUGGEST_SEARCH;
     const lead = repair.tried?.length ? `No one else saved does ${need} work.` : `No saved ${need} for this.`;
-    return `${lead} Search for ${plural(need)} near ${town}?`;
+    return `${lead} Search for ${plural(need)} ${town ? `near ${town}` : "nearby"}?`;
   }
   delete repair.suggested;
   // The answer ("an electrician") is read as what to search for.
   state.pendingFind = { ...state.pendingFind, ...Object.fromEntries(state.landlords.map((l) => [digits(l.phone), repair.id])) };
-  return `What kind of repair person should I look for, near ${town}?`;
+  return `What kind of repair person should I look for${town ? `, near ${town}` : ""}?`;
 }
 
 /**
@@ -476,6 +477,19 @@ export function searchFromYes(state: State, from: string, body: string): string 
   if (!repair || repair.suggested !== SUGGEST_SEARCH) return null;
   delete repair.suggested;
   return `FIND ${needOf(repair)} #${repair.id}`;
+}
+
+/** The answer to "What town is it in?", as the FIND command it completes. Asked once; anything else drops it. */
+export function searchFromTown(state: State, from: string, body: string): string | null {
+  const key = digits(from);
+  const ask = state.pendingTown?.[key];
+  if (!ask) return null;
+  const { [key]: _, ...others } = state.pendingTown!;
+  state.pendingTown = others;
+  const text = body.trim().replace(/^(?:it'?s\s+)?(?:in|near)\s+/i, "").replace(/[.!]+$/, "");
+  const first = text.split(/\s+/)[0]!.toUpperCase().replace(/[^A-Z]/g, "");
+  if (LANDLORD_COMMANDS.includes(first) || text.length > 40 || !/^[a-z]/i.test(text) || !readPlace(text).town) return null;
+  return `FIND ${ask.trade} in ${text} #${ask.repairId}`;
 }
 
 function tenantConfirms(state: State, repair: Repair, now: Date): Outbound[] {
@@ -928,6 +942,8 @@ export type FindPlan = {
   repairId: number;
   trade: string;
   town: string;
+  /** The state, if the address or the landlord named it. */
+  state?: string;
   problem: string;
   /** No heat, no water, a leak, sparks: someone is needed now, nights and weekends included. */
   urgent: boolean;
@@ -960,7 +976,9 @@ function neededWhen(repair: Repair, now: Date): { urgent: boolean; when: string 
  * money); its results come back through `showFound`.
  */
 export function planFind(state: State, text: string, from?: string, now = new Date()): FindPlan | { reply: string } {
-  const words = text.trim().split(/\s+/).slice(1);
+  // "FIND plumber in Hamden": the place comes off first, and is remembered below.
+  const said = text.trim().replace(/\s+#?\d+$/, "").match(/\s(?:in|near|around)\s+((?!(?:the|an?|my|me|here|morning|afternoon|evening)\b)[a-z].*)$/i);
+  const words = (said ? text.replace(said[0], " ") : text).trim().split(/\s+/).slice(1);
   const idWord = words.find((w) => /^#?\d+$/.test(w));
   const repair = pickRepair(state, idArg(idWord));
   if (!repair) return { reply: "Which repair? Reply LIST, then FIND + a trade + the repair number, e.g. FIND HVAC 3." };
@@ -974,7 +992,18 @@ export function planFind(state: State, text: string, from?: string, now = new Da
     return { reply: `What kind of repair person at ${placeOf(state, repair)} ("${repair.text}")?` };
   }
   const unit = unitOf(state, repair);
-  return { repairId: repair.id, trade, town: townOf(unit), problem: repair.text, ...neededWhen(repair, now) };
+  if (said) {
+    const place = readPlace(said[1]!);
+    if (place.town) Object.assign(unit, place);
+  }
+  const town = townOf(unit);
+  if (!town) {
+    // "12 Oak St, Unit 1" names no town, and a search near "Unit 1" finds nothing.
+    if (from) state.pendingTown = { ...state.pendingTown, [digits(from)]: { repairId: repair.id, trade } };
+    return { reply: `What town is ${placeOf(state, repair)} in? Reply with the town and state, like: Hamden, CT` };
+  }
+  const area = unit.state ?? placeOfAddress(unit.address).state;
+  return { repairId: repair.id, trade, town, ...(area ? { state: area } : {}), problem: repair.text, ...neededWhen(repair, now) };
 }
 
 /**
