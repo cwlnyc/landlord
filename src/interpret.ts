@@ -40,6 +40,7 @@ export async function receive(
   files?: () => Promise<InFile[]>,
 ): Promise<{ out: Outbound[]; understoodAs?: string }> {
   landlordAnswered(state, from, now);
+  state.lastTalk = { ...state.lastTalk, [digits(from)]: now.toISOString() };
   const keyword = handleKeyword(state, from, body, now, carrierReplies);
   const toSenderFirst = (keyword: Outbound[]) => {
     // The STOP/START confirmation always reaches the sender, with no welcome

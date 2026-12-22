@@ -43,7 +43,7 @@ describe("translating between tenants, landlords and repair people", () => {
     const { out } = await receive(s, MARIA, "No hay agua caliente", SUNDAY_9PM, ai());
     expect(s.units[0]!.tenant.lang).toBe("Spanish");
     expect(s.repairs[0]!.text).toBe("there's no hot water");
-    expect(to(out, MARIA)[0]).toMatch(/^Landlord Line: \[es\] Got it, thanks Maria/);
+    expect(to(out, MARIA)[0]).toMatch(/^\[es\] Got it, thanks Maria/);
     const mom = to(out, MOM);
     expect(mom[0]).toBe("Maria wrote in Spanish, so I'll translate between you from now on. (To stop: Maria speaks English)");
     expect(mom[1]).toMatch(/from Maria:\n"there's no hot water"[\s\S]*\(Maria wrote in Spanish: "No hay agua caliente"\)$/);
@@ -54,9 +54,9 @@ describe("translating between tenants, landlords and repair people", () => {
     await receive(s, MARIA, "No hay agua caliente", SUNDAY_9PM, ai());
     await receive(s, MOM, "SEND JOHN", SUNDAY_9PM, ai());
     let { out } = await receive(s, JOHN, "can I see a pic?", SUNDAY_9PM, ai());
-    expect(to(out, MARIA)[0]).toMatch(/^Landlord Line: \[es\] John \(handyman\)/);
+    expect(to(out, MARIA)[0]).toMatch(/^\[es\] John \(handyman\)/);
     ({ out } = await receive(s, MARIA, "Aquí está la foto", SUNDAY_9PM, ai(), false, undefined, ["https://x.test/p.jpg"]));
-    expect(to(out, JOHN)[0]).toMatch(/^Landlord Line: Maria says: "here is the photo"[\s\S]*\(Maria wrote in Spanish: "Aquí está la foto"\)$/);
+    expect(to(out, JOHN)[0]).toMatch(/^Maria says: "here is the photo"[\s\S]*\(Maria wrote in Spanish: "Aquí está la foto"\)$/);
   });
 
   it("the landlord can set a language by text, and switch it back", async () => {
@@ -95,7 +95,7 @@ describe("translating between tenants, landlords and repair people", () => {
     s.units[0]!.tenant.lang = "Spanish";
     const broken: Translator = { toEnglish: async () => { throw new Error("down"); }, fromEnglish: async () => { throw new Error("down"); } };
     const { out } = await receive(s, MARIA, "sink leaking", SUNDAY_9PM, ai(broken));
-    expect(to(out, MARIA)[0]).toMatch(/^Landlord Line: Got it, thanks Maria/);
+    expect(to(out, MARIA)[0]).toMatch(/^Got it, thanks Maria/);
     expect(s.repairs).toHaveLength(1);
   });
 });

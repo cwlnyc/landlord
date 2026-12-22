@@ -92,6 +92,12 @@ export function welcomeText(state: State, phone: string): string | null {
 /** The registered brand name (Twilio A2P), as the texts say it. */
 export const BRAND = "Landlord Line";
 
+/** Whether they've texted with the line in the last few hours, so they know who this is. */
+function inConversation(state: State, phone: string, now: Date): boolean {
+  const last = state.lastTalk?.[digits(phone)];
+  return !!last && now.getTime() - new Date(last).getTime() < 12 * 3_600_000;
+}
+
 export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbound[] {
   const welcomed = new Set(state.welcomed ?? []);
   const ready: Outbound[] = [];
@@ -105,18 +111,23 @@ export function prepareOutbound(state: State, out: Outbound[], now: Date): Outbo
     }
     if (!welcomed.has(d)) {
       const hello = welcomeText(state, o.to);
-      if (hello) ready.push({ to: o.to, body: hello });
+      if (hello) {
+        ready.push({ to: o.to, body: hello });
+        state.lastTalk = { ...state.lastTalk, [d]: now.toISOString() }; // it says who we are
+      }
       welcomed.add(d);
       state.consent = {
         ...state.consent,
         [d]: state.consent?.[d] ?? { at: now.toISOString(), how: "added by the landlord, who agreed to tell them first; first text explained STOP" },
       };
     }
-    // Carriers want the registered brand in every text to tenants and repair people.
+    // Carriers want the registered brand on texts that start a conversation. In the middle of one it's just noise.
+    const talking = o.body.includes(BRAND) || inConversation(state, o.to, now);
     // A landlord sees at a glance which ones matter.
     const landlord = whoIs(state, o.to)?.role === "landlord";
-    const branded = landlord ? (o.level ? { ...o, body: `${o.level.toUpperCase()}: ${o.body}` } : o) : o.body.includes(BRAND) ? o : { ...o, body: `${BRAND}: ${o.body}` };
+    const branded = landlord ? (o.level ? { ...o, body: `${o.level.toUpperCase()}: ${o.body}` } : o) : talking ? o : { ...o, body: `${BRAND}: ${o.body}` };
     ready.push(branded);
+    state.lastTalk = { ...state.lastTalk, [d]: now.toISOString() };
     // Once, and as its own text, so YES still plainly answers "Send Sam?".
     if (landlord && o.level && !state.callMe?.length && !state.callsOffered) {
       offers.push({ to: o.to, body: "By the way, want me to phone you for ones like this, so you hear it even on Do Not Disturb? Reply CALLS ON." });

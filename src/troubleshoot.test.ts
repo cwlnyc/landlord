@@ -173,9 +173,9 @@ describe("the whole line, with a stand-in AI", () => {
     const fake = ai([step("Is the thermostat screen lit up?"), step("Swap in two new AA batteries and turn it up a few degrees. Warm air in 5 min?"), step("Great, glad it's warm!", "fixed", "Dead thermostat batteries; replaced.")]);
     let r = await receive(s, MARIA, "heat not working", NOON, fake);
     expect(to(r.out, MARIA)[0]).toMatch(/^Hi Maria, this is Landlord Line, Mom's repair and rent line/); // welcome first
-    expect(to(r.out, MARIA).at(-1)).toBe("Landlord Line: Is the thermostat screen lit up?");
+    expect(to(r.out, MARIA).at(-1)).toBe("Is the thermostat screen lit up?");
     r = await receive(s, MARIA, "no it's blank", NOON, fake);
-    expect(to(r.out, MARIA)).toEqual(["Landlord Line: Swap in two new AA batteries and turn it up a few degrees. Warm air in 5 min?"]);
+    expect(to(r.out, MARIA)).toEqual(["Swap in two new AA batteries and turn it up a few degrees. Warm air in 5 min?"]);
     r = await receive(s, MARIA, "yes!! it's warm", NOON, fake);
     expect(to(r.out, MOM)[0]).toMatch(/no repair person needed\. Dead thermostat batteries/);
     expect(s.repairs).toHaveLength(1);

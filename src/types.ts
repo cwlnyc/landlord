@@ -127,6 +127,8 @@ export type State = {
   held?: Outbound[];
   /** Whether the landlords were told about emergency calls. */
   callsOffered?: boolean;
+  /** When the line and each tenant or repair person last texted, either way: mid-conversation, texts don't repeat who's writing. */
+  lastTalk?: Record<string, string>;
   /** People a landlord just sent a message through the line: their next text goes back to the landlords. */
   relay?: string[];
   /** The last few things said in conversation with someone, by number. */

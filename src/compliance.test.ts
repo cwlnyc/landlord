@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { sampleFind, type Ai } from "./ai.js";
-import { isQuietHour } from "./compliance.js";
+import { isQuietHour, prepareOutbound } from "./compliance.js";
 import { handleText, tick } from "./engine.js";
 import { receive } from "./interpret.js";
 import type { Outbound, State } from "./types.js";
@@ -119,5 +119,18 @@ describe("the legal pages match what the line really sends", () => {
   });
   it("quiet hours on the SMS terms page are the code's", () => {
     expect(build).toContain("between 9pm and 8am");
+  });
+});
+
+describe("saying who's texting", () => {
+  it("names the line when it starts a conversation, and not on every reply", () => {
+    const s = fresh();
+    s.welcomed = ["2035550201"];
+    const visit = [{ to: MARIA, body: "Will you be home then?" }];
+    const noon = at(8, 12);
+    const hours = (n: number) => new Date(noon.getTime() + n * 3_600_000);
+    expect(prepareOutbound(s, visit, noon)[0]!.body).toBe("Landlord Line: Will you be home then?");
+    expect(prepareOutbound(s, visit, hours(1))[0]!.body).toBe("Will you be home then?");
+    expect(prepareOutbound(s, visit, hours(24))[0]!.body).toBe("Landlord Line: Will you be home then?");
   });
 });
