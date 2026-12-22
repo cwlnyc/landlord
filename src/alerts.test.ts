@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { Ai } from "./ai.js";
-import { dueCalls } from "./alerts.js";
+import { callScript, dueCalls } from "./alerts.js";
 import { prepareOutbound } from "./compliance.js";
 import { tick } from "./engine.js";
 import { receive } from "./interpret.js";
-import { placeCall } from "./twilio.js";
+import { callTwiml, placeCall } from "./twilio.js";
 import type { Outbound, State } from "./types.js";
 
 const MOM = "+1 203 555 0101";
@@ -45,7 +45,7 @@ describe("calls", () => {
   it("an emergency calls right away, then again inside three minutes to get through Do Not Disturb", async () => {
     const s = fresh();
     await say(s, MARIA, "I smell gas", NIGHT);
-    expect(dueCalls(s, NIGHT)).toEqual([{ to: MOM, say: expect.stringMatching(/emergency at 12 Oak Street.*Maria says: I smell gas/) }]); // Dad didn't ask for calls
+    expect(dueCalls(s, NIGHT)).toEqual([{ to: MOM, again: false, say: expect.stringMatching(/with an emergency\. Maria, at 12 Oak Street, Naugatuck, Unit 1, texted: "I smell gas"\. That could be a gas leak\..*call Maria right now/) }]); // Dad didn't ask for calls
     expect(dueCalls(s, after(NIGHT, 0.5))).toEqual([]);
     expect(dueCalls(s, after(NIGHT, 2))).toHaveLength(1);
     expect(dueCalls(s, after(NIGHT, 3))).toEqual([]);
@@ -73,7 +73,7 @@ describe("calls", () => {
   it("says it in XML that a tenant's words can't break", async () => {
     let body = "";
     vi.stubGlobal("fetch", async (_u: string, init: { body: URLSearchParams }) => ((body = init.body.get("Twiml")!), new Response("{}", { status: 201 })));
-    await placeCall({ accountSid: "AC1", authToken: "t", from: "+12035550000" }, MOM, "Maria says: </Say><Dial>+1900</Dial> & help");
+    await placeCall({ accountSid: "AC1", authToken: "t", from: "+12035550000" }, MOM, "Maria says: </Say><Dial>+1900</Dial> & help", "https://line.test/call");
     vi.unstubAllGlobals();
     expect(body).toContain("&lt;/Say&gt;&lt;Dial&gt;+1900&lt;/Dial&gt; &amp; help");
   });
@@ -161,5 +161,28 @@ describe("a danger text never waits and never gets silence", () => {
   });
   it("answers a landlord who says it, too", async () => {
     expect(to(await gas(fresh(), MOM), MOM)[0]).toMatch(/leave right away and call 911.*call them right now/);
+  });
+});
+
+describe("what the call says", () => {
+  const unit = { id: "u", address: "4 Trails End Rd, Apt 2, Hamden, CT 06514", tenant: { name: "Mason", phone: MARIA } };
+  it("leads with who, where and their own words", () => {
+    expect(callScript(unit, "emergency", "i saw a spark from the outlet")).toBe(
+      'This is Landlord Line, with an emergency. Mason, at 4 Trails End Road, Apartment 2, Hamden, texted: "i saw a spark from the outlet". That could be an electrical danger. I told Mason to get somewhere safe and call 911. Please call Mason right now.',
+    );
+    expect(callScript(unit, "urgent", "no heat")).toMatch(/urgent repair\. Mason.*"no heat"\. Nobody has answered yet/);
+  });
+  it("says the newest thing if there's more before the next call", async () => {
+    const s = fresh();
+    await say(s, MARIA, "I smell gas");
+    dueCalls(s, DAY);
+    await say(s, MARIA, "now there are sparks from the outlet", after(DAY, 1));
+    expect(dueCalls(s, after(DAY, 2)).at(-1)).toMatchObject({ say: expect.stringMatching(/sparks from the outlet/) });
+  });
+  it("sounds like a person, with the proven voice on the second call, and offers 1 to stop", () => {
+    const first = callTwiml("Hello", "https://line.test/call");
+    expect(first).toContain('voice="Polly.Joanna-Generative">Hello<');
+    expect(first).toMatch(/numDigits="1".*action="https:\/\/line\.test\/call".*press 1/);
+    expect(callTwiml("Hello", "https://line.test/call", true)).not.toContain("Generative");
   });
 });

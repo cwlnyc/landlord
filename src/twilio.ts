@@ -113,16 +113,31 @@ export async function sendSms(cfg: TwilioConfig, to: string, body: string, media
   }
 }
 
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Sounds like a person. Twilio still calls these voices a beta, so the second call of each pair uses the older, proven one. */
+const VOICE = "Polly.Joanna-Generative";
+const PLAIN_VOICE = "Polly.Joanna";
+
+/** The call: the message, a chance to press 1, then once more. Nothing pressed (or voicemail) still hears it all. */
+export function callTwiml(say: string, answerUrl: string, plain = false): string {
+  const voice = plain ? PLAIN_VOICE : VOICE;
+  const once = `<Gather input="dtmf" numDigits="1" timeout="4" action="${xml(answerUrl)}" method="POST"><Say voice="${voice}">${xml(say)}</Say><Pause length="1"/><Say voice="${voice}">To stop these calls, press 1.</Say></Gather>`;
+  return `<Response><Pause length="1"/>${once}<Pause length="1"/>${once}</Response>`;
+}
+
+/** What they hear after pressing something. */
+export const pressedTwiml = (gotIt: boolean) =>
+  `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="${PLAIN_VOICE}">${gotIt ? "Got it. I'll stop calling. The phone number is in your texts. Goodbye." : "Sorry, press 1 on the next call to stop them. Goodbye."}</Say></Response>`;
+
 /**
- * Calls someone and reads them a short message, twice. Only for landlords who
- * said CALLS ON: alerts.ts decides who and when.
+ * Calls someone and reads them a short message. Only for landlords who said
+ * CALLS ON: alerts.ts decides who and when.
  */
-export async function placeCall(cfg: TwilioConfig, to: string, say: string): Promise<void> {
-  const words = say.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export async function placeCall(cfg: TwilioConfig, to: string, say: string, answerUrl: string, plain = false): Promise<void> {
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Calls.json`, {
     method: "POST",
     headers: { authorization: basic(cfg), "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ From: cfg.from, To: toE164(to), Timeout: "40", Twiml: `<Response><Pause length="1"/><Say voice="Polly.Joanna" loop="2">${words}</Say></Response>` }),
+    body: new URLSearchParams({ From: cfg.from, To: toE164(to), Timeout: "40", Twiml: callTwiml(say, answerUrl, plain) }),
   });
   if (!res.ok) throw new Error(`Twilio refused the call to ${toE164(to)} (${res.status}): ${await res.text()}`);
 }

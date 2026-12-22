@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { makeAi } from "./ai.js";
-import { dueCalls } from "./alerts.js";
+import { dueCalls, landlordAnswered } from "./alerts.js";
 import { digits, tick } from "./engine.js";
 import { safetyTip } from "./intake.js";
 import { lifeSafety } from "./troubleshoot.js";
@@ -11,7 +11,7 @@ import "./inflate.js";
 import { startSetupPage } from "./setup-page.js";
 import { findCloudflared, startTunnel } from "./tunnel.js";
 import { translateOut } from "./translate.js";
-import { EMPTY_TWIML, isFromTwilio, placeCall, readInbound, sendSms, setWebhook, toE164, type TwilioConfig } from "./twilio.js";
+import { EMPTY_TWIML, isFromTwilio, placeCall, pressedTwiml, readInbound, sendSms, setWebhook, toE164, type TwilioConfig } from "./twilio.js";
 import type { Outbound, State } from "./types.js";
 
 /**
@@ -53,6 +53,8 @@ const cfg: TwilioConfig = {
 };
 // Set before the server listens: from PUBLIC_URL, or from the tunnel below.
 let WEBHOOK_URL = "";
+/** Where Twilio says which key was pressed on a call. */
+const CALL_URL = () => WEBHOOK_URL.replace(/\/sms$/, "/call");
 const PORT = Number(process.env.PORT ?? 4301);
 const ALLOW_ONLY = (process.env.ALLOW_ONLY ?? "")
   .split(",")
@@ -155,7 +157,7 @@ async function ring() {
       continue;
     }
     try {
-      await placeCall(cfg, c.to, c.say);
+      await placeCall(cfg, c.to, c.say, CALL_URL(), c.again);
       console.log(`Calling ${c.to}: ${c.say}`);
     } catch (error) {
       console.error(String(error));
@@ -179,7 +181,8 @@ const server = createServer(async (req, res) => {
     res.writeHead(200).end("ok");
     return;
   }
-  if (req.method !== "POST" || req.url?.split("?")[0] !== "/sms") {
+  const path = req.url?.split("?")[0];
+  if (req.method !== "POST" || (path !== "/sms" && path !== "/call")) {
     res.writeHead(404).end();
     return;
   }
@@ -188,9 +191,20 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) raw += chunk;
   const params = Object.fromEntries(new URLSearchParams(raw));
   const signature = req.headers["x-twilio-signature"];
-  if (!isFromTwilio(cfg.authToken, WEBHOOK_URL, params, typeof signature === "string" ? signature : undefined)) {
+  if (!isFromTwilio(cfg.authToken, path === "/call" ? CALL_URL() : WEBHOOK_URL, params, typeof signature === "string" ? signature : undefined)) {
     console.warn("Rejected a request that wasn't signed by Twilio (the Twilio webhook must be exactly " + WEBHOOK_URL + ").");
     res.writeHead(403).end();
+    return;
+  }
+  if (path === "/call") {
+    // On a call the line placed, To is the landlord who picked up.
+    const gotIt = params.Digits === "1";
+    if (gotIt) {
+      landlordAnswered(state, params.To ?? "", new Date());
+      save();
+      console.log(`${params.To} pressed 1: no more calls about this.`);
+    }
+    res.writeHead(200, { "content-type": "text/xml" }).end(pressedTwiml(gotIt));
     return;
   }
   // Answer Twilio right away; the work and the replies happen after.

@@ -25,12 +25,43 @@ const CALL_AT: Record<Level, number[]> = { emergency: [0, 1.5 * MIN, 12 * MIN, 1
 const TOO_LATE = 2 * 60 * MIN;
 const AWAKE = 60 * MIN;
 
+/** How an address is read out: "4 Trails End, Apt 2, Hamden, CT" -> "4 Trails End, Apartment 2, Hamden". */
+function aloud(address: string): string {
+  const words: Record<string, string> = { st: "Street", ave: "Avenue", rd: "Road", dr: "Drive", ln: "Lane", blvd: "Boulevard", ct: "Court", pl: "Place", apt: "Apartment", ste: "Suite", fl: "Floor" };
+  return address
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p, n) => p && !(n > 0 && /^(?:[A-Z]{2}|\d{5})(?:\s+\d{5})?$/.test(p)))
+    .map((p) => p.replace(/\b([A-Za-z]+)\b\.?/g, (w, k: string) => words[k.toLowerCase()] ?? w).replace(/#\s*/, "Unit "))
+    .join(", ");
+}
+
+/** What it could be, said plainly. From the tenant's own words, by code. */
+function couldBe(said: string): string {
+  if (/\bcarbon monoxide|\bco (?:alarm|detector)/i.test(said)) return " That could be carbon monoxide.";
+  if (/\bgas+\b/i.test(said)) return " That could be a gas leak.";
+  if (/\b(?:spark\w*|shock\w*|electrocut\w*|outlet|wires?|breaker|panel)\b/i.test(said)) return " That could be an electrical danger.";
+  if (/\b(?:smok\w*|fire|flames?|burn\w*)\b/i.test(said)) return " That could be a fire.";
+  return "";
+}
+
+/** What the call says: who, where and their exact words come first, in case the landlord hangs up early. */
+export function callScript(unit: Unit, level: Level, said: string): string {
+  const quote = `"${said.replace(/["\s]+/g, " ").trim().slice(0, 200)}"`;
+  const name = unit.tenant.name;
+  return level === "emergency"
+    ? `This is Landlord Line, with an emergency. ${name}, at ${aloud(unit.address)}, texted: ${quote}.${couldBe(said)} I told ${name} to get somewhere safe and call 911. Please call ${name} right now.`
+    : `This is Landlord Line, about an urgent repair. ${name}, at ${aloud(unit.address)}, texted: ${quote}. Nobody has answered yet. The details are in your texts.`;
+}
+
 /** Marks a repair as one to call about until a landlord answers. */
 export function raiseAlert(state: State, repair: Repair, unit: Unit, level: Level, said: string, now: Date): void {
-  const what = level === "emergency" ? "emergency" : "urgent repair";
-  const say = `This is Landlord Line, with an ${what} at ${unit.address.replace(/\bSt\b/g, "Street")}. ${unit.tenant.name} says: ${said.slice(0, 200)}. Check your texts. To stop these calls, text the word OK to this number.`;
+  const say = callScript(unit, level, said);
   const had = state.alerts?.find((a) => a.repairId === repair.id);
-  if (had?.level === "emergency" || had?.level === level) return;
+  if (had && (had.level === "emergency" || had.level === level)) {
+    if (had.level === level) had.say = say; // the newest thing they said is what the next call says
+    return;
+  }
   state.alerts = [...(state.alerts ?? []).filter((a) => a !== had), { repairId: repair.id, level, say, at: now.toISOString(), calls: 0 }];
 }
 
@@ -42,8 +73,8 @@ export function landlordAnswered(state: State, from: string, now: Date): void {
 }
 
 /** The calls to place now. Call often: each is counted as it's returned. */
-export function dueCalls(state: State, now: Date): { to: string; say: string }[] {
-  const calls: { to: string; say: string }[] = [];
+export function dueCalls(state: State, now: Date): { to: string; say: string; again: boolean }[] {
+  const calls: { to: string; say: string; again: boolean }[] = [];
   const who = state.landlords.filter((l) => state.callMe?.includes(digits(l.phone)) && !isOptedOut(state, l.phone));
   state.alerts = state.alerts?.filter((a) => {
     const open = state.repairs.some((r) => r.id === a.repairId && ["new", "asking-vendor", "asking-tenant"].includes(r.status));
@@ -55,7 +86,7 @@ export function dueCalls(state: State, now: Date): { to: string; say: string }[]
     if (a.lastCall && now.getTime() - new Date(a.lastCall).getTime() < MIN) continue; // still ringing
     a.calls++;
     a.lastCall = now.toISOString();
-    calls.push(...who.map((l) => ({ to: l.phone, say: a.say })));
+    calls.push(...who.map((l) => ({ to: l.phone, say: a.say, again: a.calls % 2 === 0 })));
   }
   if (!state.alerts?.length) delete state.alerts;
   return calls;
@@ -81,5 +112,5 @@ export function callsCommand(state: State, phone: string, arg: string | undefine
   }
   if (want !== "ON") return on ? "Emergency calls are on. CALLS OFF turns them off." : "Emergency calls are off. Reply CALLS ON and I'll call you for gas, smoke or sparks, and for urgent repairs nobody answers in 15 minutes.";
   state.callMe = [...new Set([...(state.callMe ?? []), d])];
-  return `OK, I'll call you right away for gas, smoke or sparks, and for urgent repairs nobody answers in 15 minutes. Text OK to stop the calls (not STOP: that turns off everything). Everything else at night waits until 8am. ${HOW} CALLS OFF turns this off.`;
+  return `OK, I'll call you right away for gas, smoke or sparks, and for urgent repairs nobody answers in 15 minutes. Press 1 on the call or text OK to stop them (not STOP: that turns off everything). Everything else at night waits until 8am. ${HOW} CALLS OFF turns this off.`;
 }
