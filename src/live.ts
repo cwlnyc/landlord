@@ -57,7 +57,7 @@ const ALLOW_ONLY = (process.env.ALLOW_ONLY ?? "")
 const SEED = new URL("../data/real.json", import.meta.url);
 const STATE = new URL("../data/live-state.json", import.meta.url);
 if (!existsSync(STATE) && !existsSync(SEED)) {
-  console.error("Missing data/real.json: copy data/example.json and fill in the real units, tenants and repair people.");
+  console.error("Missing data/real.json: run npm run init first and answer its questions to the end (it saves when you press Enter on an empty name).");
   process.exit(1);
 }
 let state: State = JSON.parse(readFileSync(existsSync(STATE) ? STATE : SEED, "utf8"));
